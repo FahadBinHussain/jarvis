@@ -1,0 +1,8506 @@
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0c10;
+  --panel: #10141b;
+  --panel-2: #141922;
+  --line: #1f2733;
+  --line-2: #2a3444;
+  --fg: #dbe3ee;
+  --dim: #79879b;
+  --accent: #4dd7ff;
+  --accent-muted: rgba(77, 215, 255, 0.08);
+  --green: #37d67a;
+  --red: #ff5f56;
+  --amber: #ffb020;
+  --btn-hover: #17202b;
+  --chip-active: #12212b;
+  --notice-bg: #200f0f;
+  --notice-title: #ff9b94;
+  --notice-fg: #ffd7d7;
+  --notice-btn: #2a1414;
+  --notice-btn-hover: #3a1a1a;
+  --surface: #10141b;
+  --surface-sunken: #141922;
+  --text: #dbe3ee;
+  --text-dim: #79879b;
+  --good: #37d67a;
+  --bad: #ff5f56;
+  --warn: #ffb020;
+  --accent-hover: #6ee0ff;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --sans: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f8fa;
+  --panel: #ffffff;
+  --panel-2: #eef2f6;
+  --line: #d0d7de;
+  --line-2: #e1e4e8;
+  --fg: #1f2328;
+  --dim: #656d76;
+  --accent: #0969da;
+  --accent-muted: rgba(9, 105, 218, 0.08);
+  --green: #1a7f37;
+  --red: #cf222e;
+  --amber: #9a6700;
+  --btn-hover: #e8ecf2;
+  --chip-active: #e1effe;
+  --notice-bg: #ffebe9;
+  --notice-title: #cf222e;
+  --notice-fg: #5c1d1d;
+  --notice-btn: #ffd7d5;
+  --notice-btn-hover: #ffc1be;
+  --surface: #ffffff;
+  --surface-sunken: #f6f8fa;
+  --text: #1f2328;
+  --text-dim: #656d76;
+  --good: #1a7f37;
+  --bad: #cf222e;
+  --warn: #9a6700;
+  --accent-hover: #085cc1;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --sans: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 14px;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dim {
+  color: var(--dim);
+}
+
+.grow {
+  flex: 1;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ shell */
+.shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 16px;
+  background: var(--surface);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+  position: relative;
+  z-index: 100;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+  color: var(--accent);
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.brand:hover {
+  transform: scale(1.05);
+  border-color: var(--accent);
+}
+
+.brand-name {
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 13px;
+  background: linear-gradient(135deg, var(--text) 0%, var(--text-dim) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.origin {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--dim);
+  border: 1px solid var(--line);
+  background: var(--surface-sunken);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.tally {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.1);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  color: var(--green);
+  transition: all 0.2s ease;
+}
+
+.tally.is-down {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: var(--red);
+}
+
+/* marks that come from the cached manifest, before the first check since this
+   reload lands: amber, never green/red, so an old "up" cannot pass for a fresh
+   probe. the statusbar says the same in words. */
+.tally.is-stale {
+  background: rgba(234, 179, 8, 0.12);
+  border-color: rgba(234, 179, 8, 0.35);
+  color: var(--amber);
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--surface-sunken);
+  border-radius: 7px;
+  cursor: pointer;
+  color: var(--text);
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.icon-btn:hover:not(:disabled) {
+  transform: translateY(-1px) scale(1.04);
+  border-color: var(--accent);
+  background: var(--btn-hover);
+}
+
+.icon-btn:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+/* ------------------------------------------------------------- icon motion */
+/* every icon animates, always. hover accelerates instead of starting motion. */
+.ico {
+  width: 18px;
+  height: 18px;
+  display: block;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ico-body {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+
+.ico-play {
+  fill: currentColor;
+  animation: bob 1.7s ease-in-out infinite;
+}
+
+.ico-flap {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform-origin: 50% 0%;
+  animation: flap 1.5s ease-in-out infinite;
+}
+
+.ico-block {
+  animation: breathe 2.1s ease-in-out infinite;
+}
+
+.ico-stroke {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.ico-spin-slow {
+  animation: spin 7s linear infinite;
+}
+
+.ico-spin-fast {
+  animation: spin 0.7s linear infinite;
+}
+
+.ico-ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-dasharray: 13 7;
+  animation: spin 5.5s linear infinite;
+}
+
+.ico-core {
+  fill: currentColor;
+  animation: breathe 1.7s ease-in-out infinite;
+}
+
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes flap {
+  0%,
+  100% {
+    transform: translateY(0) scaleY(1);
+  }
+  50% {
+    transform: translateY(-1.7px) scaleY(0.7);
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 0.6;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ------------------------------------------------- ai studio icon motion */
+/* same rule as everywhere else: these never sit still, and hover speeds the
+   motion up rather than starting it. each class carries its own transform-box
+   so a child of a <g> still pivots on its own geometry. */
+.ico-fill {
+  fill: currentColor;
+}
+
+.ico-spark,
+.ico-spark-dot,
+.ico-line,
+.ico-caret,
+.ico-pip,
+.ico-roll,
+.ico-day,
+.ico-wave,
+.ico-sun {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ico-spark {
+  fill: currentColor;
+  animation: twinkle 2.6s ease-in-out infinite;
+}
+
+.ico-spark-dot {
+  fill: currentColor;
+  animation: breathe 1.9s ease-in-out infinite;
+}
+
+.ico-line {
+  fill: currentColor;
+  animation: nudge 2.8s ease-in-out infinite;
+}
+
+.ico-caret {
+  fill: currentColor;
+  animation: blink 1.15s steps(1, end) infinite;
+}
+
+.ico-roll {
+  animation: roll 2.9s ease-in-out infinite;
+}
+
+.ico-pip {
+  fill: currentColor;
+  animation: breathe 2.2s ease-in-out infinite;
+}
+
+.ico-day {
+  fill: currentColor;
+  animation: daypulse 2.5s ease-in-out infinite;
+}
+
+.ico-sun {
+  fill: currentColor;
+  animation: bob 2.7s ease-in-out infinite;
+}
+
+.ico-ridge {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 24;
+  animation: redraw 3.2s ease-in-out infinite;
+}
+
+.ico-wave {
+  fill: currentColor;
+  animation: wave 1.8s ease-in-out infinite;
+}
+
+.ico-sun-core {
+  fill: currentColor;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: breathe 2.4s ease-in-out infinite;
+}
+
+.ico-sun-rays {
+  transform-origin: 12px 12px;
+  animation: spin 18s linear infinite;
+}
+
+.ico-moon-rock {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: roll 3.4s ease-in-out infinite;
+}
+
+/* patches tab icon: the bandage carries the accent, the scan line is the watch. */
+.ico-patch-strip {
+  fill: var(--panel);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+
+.ico-patch-hole {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: breathe 2.2s ease-in-out infinite;
+}
+
+.ico-patch-scan {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: patch-scan 3.1s ease-in-out infinite;
+}
+
+@keyframes patch-scan {
+  0%,
+  100% {
+    transform: translateY(-6px);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateY(6px);
+    opacity: 1;
+  }
+}
+
+/* a staggered element must not inherit the group's delay rules by accident */
+.ico-delay {
+  animation-delay: 0.28s;
+}
+
+.ico-delay-2 {
+  animation-delay: 0.56s;
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(22deg) scale(1.14);
+  }
+}
+
+@keyframes nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(1.6px);
+  }
+}
+
+@keyframes blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.12;
+  }
+}
+
+@keyframes roll {
+  0%,
+  100% {
+    transform: rotate(-8deg);
+  }
+  50% {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes daypulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.32);
+    opacity: 0.5;
+  }
+}
+
+@keyframes redraw {
+  0% {
+    stroke-dashoffset: 24;
+  }
+  45%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes wave {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1.15);
+  }
+}
+
+/* ---------------------------------------------------------------- section nav */
+/* the section tabs are docked INTO the header's own bottom border now: the
+   strip used to be a second 45px row, and every pixel of it came out of the
+   framed service. the active tab still meets the content area with a 2px
+   accent line, so the shape reads the same, just one row higher. */
+.views {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 3px;
+  margin-left: 8px;
+  padding: 4px 0 0;
+  background: transparent;
+}
+
+.view {
+  position: relative;
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+  gap: 7px;
+  padding: 0 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  color: var(--dim);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.view:hover {
+  color: var(--fg);
+  background: var(--surface-sunken);
+  transform: translateY(-1px);
+}
+
+.view:hover .ico-play,
+.view:hover .ico-flap,
+.view:hover .ico-block,
+.view:hover .ico-spark,
+.view:hover .ico-spark-dot,
+.view:hover .ico-line,
+.view:hover .ico-caret,
+.view:hover .ico-roll,
+.view:hover .ico-pip,
+.view:hover .ico-day,
+.view:hover .ico-sun,
+.view:hover .ico-ring,
+.view:hover .ico-wave,
+.view:hover .ico-ridge,
+.view:hover .ico-minimax-row,
+.view:hover .ico-minimax-ring,
+.view:hover .ico-adcode-brace,
+.view:hover .ico-adcode-key,
+.view:hover .ico-trae-mark,
+.view:hover .ico-trae-swap,
+.view:hover .ico-antigravity-key,
+.view:hover .ico-antigravity-ring,
+.view:hover .ico-agents-copy,
+.view:hover .ico-agents-pulse,
+.view:hover .ico-vault-dial,
+.view:hover .ico-vault-spokes,
+.view:hover .ico-birdseye-pupil {
+  animation-duration: 0.5s;
+}
+
+.view.is-active {
+  color: var(--fg);
+  background: var(--bg);
+  border-color: var(--line);
+  font-weight: 600;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.view.is-active .view-ico {
+  color: var(--accent);
+  transform: scale(1.08);
+}
+
+.view.is-active::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: -1px;
+  height: 2.5px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(90deg, var(--accent) 0%, #ea580c 100%);
+  animation: tabgrow 0.28s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.view.is-down .view-label {
+  color: var(--red);
+}
+
+.view-ico {
+  display: grid;
+  place-items: center;
+  color: currentColor;
+  transition: transform 0.18s ease;
+}
+
+.view-label {
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes tabgrow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  animation: dotup 2.4s ease-out infinite;
+}
+
+.dot.is-down {
+  background: var(--red);
+  animation: dotdown 1.1s ease-in-out infinite;
+}
+
+@keyframes dotup {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(55, 214, 122, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(55, 214, 122, 0);
+  }
+}
+
+@keyframes dotdown {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(255, 95, 86, 0.55);
+  }
+  50% {
+    transform: scale(1.35);
+    box-shadow: 0 0 0 5px rgba(255, 95, 86, 0);
+  }
+}
+
+/* ------------------------------------------------------------------- stage */
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pane[hidden] {
+  display: none;
+}
+
+.frame-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.frame-url {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.frame-reload {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  background: transparent;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  padding: 3px 9px;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.frame-reload:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  transform: rotate(-2deg);
+}
+
+.frame-body {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: var(--bg);
+}
+
+.native-missing {
+  padding: 40px;
+  font-family: var(--mono);
+  color: var(--amber);
+}
+
+/* ------------------------------------------- composite section (ai studio) */
+/* the workflow strip that lives inside one tab. same vocabulary as the top
+   strip -- icon, label, dot -- so it reads as the same machine one level in. */
+.wf-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+/* chips scroll sideways instead of wrapping: a wrapped strip would grow by a
+   whole chip row and take that height back out of the frame. */
+.wf-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 4px;
+  overflow: auto;
+}
+
+/* the reload that used to sit on the child's own frame-bar. same look, one row
+   higher, so the frame gets the full height of the pane. */
+.wf-reload {
+  flex: 0 0 auto;
+}
+
+.wf-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  background: transparent;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  color: var(--dim);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.wf-chip:hover {
+  color: var(--fg);
+  border-color: var(--line-2);
+  background: var(--panel-2);
+  transform: translateY(-1px);
+}
+
+.wf-chip:hover .ico-spark,
+.wf-chip:hover .ico-spark-dot,
+.wf-chip:hover .ico-line,
+.wf-chip:hover .ico-caret,
+.wf-chip:hover .ico-roll,
+.wf-chip:hover .ico-pip,
+.wf-chip:hover .ico-day,
+.wf-chip:hover .ico-sun,
+.wf-chip:hover .ico-ring,
+.wf-chip:hover .ico-wave,
+.wf-chip:hover .ico-ridge,
+.wf-chip:hover .ico-minimax-row,
+.wf-chip:hover .ico-minimax-ring,
+.wf-chip:hover .ico-adcode-brace,
+.wf-chip:hover .ico-adcode-key,
+.wf-chip:hover .ico-trae-mark,
+.wf-chip:hover .ico-trae-swap,
+.wf-chip:hover .ico-antigravity-key,
+.wf-chip:hover .ico-antigravity-ring,
+.wf-chip:hover .ico-agents-copy,
+.wf-chip:hover .ico-agents-pulse {
+  animation-duration: 0.5s;
+}
+
+.wf-chip.is-active {
+  color: var(--fg);
+  border-color: var(--accent);
+  background: var(--chip-active);
+}
+
+.wf-chip.is-active .wf-ico {
+  color: var(--accent);
+}
+
+.wf-chip.is-down .wf-label {
+  color: var(--red);
+}
+
+.wf-ico {
+  display: grid;
+  place-items: center;
+  color: currentColor;
+  animation: vault-icon-bob 3s ease-in-out infinite;
+}
+
+.wf-ico .ico {
+  width: 15px;
+  height: 15px;
+}
+
+.wf-label {
+  line-height: 1;
+}
+
+.wf-count {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 999px;
+  color: var(--amber);
+  border: 1px solid rgba(255, 176, 32, 0.45);
+  background: rgba(255, 176, 32, 0.09);
+  animation: countpulse 2.4s ease-in-out infinite;
+}
+
+@keyframes countpulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.13);
+  }
+}
+
+/* a workflow with no server has no frame to draw: it prints the api's own
+   report instead of leaving an empty rectangle. */
+.status-panel {
+  margin: 16px;
+  padding: 16px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 9px;
+  animation: slidein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.status-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 11px;
+}
+
+.status-title {
+  font-size: 13px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.status-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.status-detail {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.status-pending {
+  margin: 11px 0 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--amber);
+}
+
+/* ------------------------------------------- audio workflow: transcript log */
+/* the report card sits at its natural height and the history below it owns the
+   remaining space, so a 60-row transcript list scrolls instead of pushing the
+   workflow's own status off the top. */
+.status-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ah {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0 16px 16px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  overflow: hidden;
+  animation: slidein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.ah-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.ah-title {
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.ah-count {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  min-width: 18px;
+  padding: 1px 6px;
+  text-align: center;
+  color: var(--accent);
+  background: var(--accent-muted);
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+}
+
+.ah-file {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+
+.ah-refresh {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  background: transparent;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  padding: 3px 9px;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.ah-refresh:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  transform: rotate(-2deg);
+}
+
+.ah-error {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  background: var(--notice-bg);
+  color: var(--notice-fg);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.ah-error strong {
+  color: var(--notice-title);
+  font-weight: 600;
+}
+
+.ah-note {
+  margin: 0;
+  padding: 11px 12px;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+}
+
+.ah-note code {
+  color: var(--fg);
+}
+
+.ah-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+
+.ah-row {
+  border-bottom: 1px solid var(--line);
+}
+
+.ah-row:last-child {
+  border-bottom: 0;
+}
+
+.ah-sum {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.ah-sum:hover {
+  background: var(--btn-hover);
+}
+
+.ah-caret {
+  display: inline-block;
+  color: var(--dim);
+  transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1), color 0.14s ease;
+}
+
+.ah-caret.is-open {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
+
+.ah-when {
+  flex: 0 0 auto;
+  color: var(--dim);
+}
+
+.ah-src {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+
+.ah-chars {
+  flex: 0 0 auto;
+  color: var(--dim);
+}
+
+.ah-preview {
+  margin: 0;
+  padding: 0 12px 9px 34px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--dim);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ah-row.is-open .ah-preview {
+  display: none;
+}
+
+.ah-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px 34px;
+}
+
+.ah-instr {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--dim);
+  word-break: break-word;
+}
+
+.ah-instr span {
+  color: var(--fg);
+}
+
+.ah-text {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: min(46vh, 420px);
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ah-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ah-copy {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  color: var(--fg);
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+
+.ah-copy:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.ah-id {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+/* --------------------------------------------------- split subtab + log tail */
+/* one workflow subtab, two halves: the framed gate on the left, its own log
+   tail on the right. `.split-solo` keeps the old full-width layout for a child
+   that declares no log, so the flag decides the shape -- not an env probe. */
+.split-solo .split-main {
+  flex: 1 1 auto;
+}
+.split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.split-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.split-side {
+  flex: 0 0 clamp(320px, 34%, 560px);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+
+.logpanel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.log-head {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 10px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+/* the head is two rows: identity + liveness on top, evidence below. the side
+   panel is only clamp(320px, 34%, 560px) wide, so one long row would push the
+   status off-screen exactly when it matters. */
+.log-head-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.log-title {
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.log-path {
+  min-width: 0;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+
+.log-meta {
+  white-space: nowrap;
+  color: var(--dim);
+}
+
+.log-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  color: var(--amber);
+  border: 1px solid rgba(255, 176, 32, 0.5);
+  background: rgba(255, 176, 32, 0.09);
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.log-follow:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 176, 32, 0.16);
+}
+
+.log-follow-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+  animation: countpulse 1.8s ease-in-out infinite;
+}
+
+/* the head's two truth meters: the process the api just scanned
+   (RUNNING / STOPPED / probe failed) and the failure chip computed from this
+   panel's own buffered lines. a missing SECTION_<ID>_PROC or a failed scan
+   never renders as a silent "stopped" here -- the badge says "probe failed"
+   and the strip below carries the api's error + fix verbatim. */
+.log-proc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+.log-proc-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.log-proc--run {
+  color: var(--green);
+  border-color: rgba(55, 214, 122, 0.45);
+  background: rgba(55, 214, 122, 0.09);
+}
+
+.log-proc--run .log-proc-dot {
+  animation: dotpulse 1.6s ease-in-out infinite;
+}
+
+.log-proc--stop {
+  color: var(--red);
+  border-color: rgba(255, 95, 86, 0.45);
+  background: rgba(255, 95, 86, 0.08);
+}
+
+.log-proc--wait .log-proc-dot {
+  animation: countpulse 1.8s ease-in-out infinite;
+}
+
+.log-proc--bad {
+  color: var(--red);
+  border-color: rgba(255, 95, 86, 0.6);
+  background: rgba(255, 95, 86, 0.12);
+}
+
+/* process-probe failure: error + fix, both verbatim, above a working tail. */
+.log-proc-err {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 10px;
+  background: #200f0f;
+  border-bottom: 1px solid var(--red);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #ffd7d7;
+}
+
+.log-proc-err b {
+  color: #ff9b94;
+  font-weight: 600;
+}
+
+.log-chip {
+  min-width: 0;
+  max-width: 60ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  font-size: 10.5px;
+}
+
+.log-chip--ok {
+  color: var(--green);
+  border-color: rgba(55, 214, 122, 0.4);
+  background: rgba(55, 214, 122, 0.07);
+}
+
+.log-chip--bad {
+  color: var(--red);
+  border-color: rgba(255, 95, 86, 0.5);
+  background: rgba(255, 95, 86, 0.09);
+}
+
+.log-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px;
+  background: var(--bg);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.log-body.is-active {
+  animation: tailglow 0.9s ease-out;
+}
+
+.log-lines {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-line {
+  color: var(--fg);
+}
+
+/* skipped / rotated markers must read as events, not blend into the tail. */
+.log-line.is-mark {
+  color: var(--amber);
+  border-left: 2px solid var(--amber);
+  padding-left: 6px;
+  margin: 4px 0;
+}
+
+/* line colouring ported from the youtube dashboard's cls(): grey for poll
+   noise, green for accepted/complete, red for a failed attempt or a shell,
+   amber for quota/retry/deferred. the vid + reason spans come from fmt(). */
+.log-line--muted {
+  color: var(--dim);
+}
+
+.log-line--good {
+  color: var(--green);
+}
+
+.log-line--bad {
+  color: var(--red);
+}
+
+.log-line--warn {
+  color: var(--amber);
+}
+
+.log-line .vid {
+  color: var(--accent);
+  background: var(--accent-muted);
+  border-radius: 3px;
+  padding: 0 3px;
+}
+
+.log-line .reason {
+  color: var(--red);
+  text-decoration: underline dotted var(--red);
+  text-underline-offset: 3px;
+}
+
+.log-empty {
+  margin: 0;
+  color: var(--dim);
+}
+
+.log-err {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 10px;
+  padding: 12px 14px;
+  background: var(--notice-bg);
+  border: 1px solid var(--red);
+  border-left-width: 4px;
+  border-radius: 8px;
+  animation: slidein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.log-err-title {
+  margin: 0 0 7px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--notice-title);
+}
+
+.log-err-hint {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--notice-fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.log-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+  background: var(--panel-2);
+  border-top: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+@keyframes tailglow {
+  from {
+    box-shadow: inset 0 0 0 1px rgba(77, 215, 255, 0.55);
+  }
+  to {
+    box-shadow: inset 0 0 0 1px rgba(77, 215, 255, 0);
+  }
+}
+
+/* ported from the dashboard's bucketdot.live so a live workflow pulses the
+   same way on both surfaces. */
+@keyframes dotpulse {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.45);
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* ------------------------------------------------------------------ notice */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 16px;
+  padding: 15px 17px;
+  background: var(--notice-bg);
+  border: 1px solid var(--red);
+  border-left-width: 4px;
+  border-radius: 8px;
+  animation: slidein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.notice-mark {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  border: 2px solid var(--red);
+  border-radius: 50%;
+  flex: none;
+}
+
+.notice-pulse {
+  position: absolute;
+  inset: -2px;
+  border: 2px solid var(--red);
+  border-radius: 50%;
+  animation: ringout 1.4s ease-out infinite;
+}
+
+.notice-text {
+  min-width: 0;
+}
+
+.notice-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--notice-title);
+}
+
+.notice-body {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--notice-fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.notice-action,
+.retry {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--notice-btn);
+  color: var(--notice-fg);
+  border: 1px solid var(--red);
+  border-radius: 7px;
+  padding: 7px 14px;
+  cursor: pointer;
+  flex: none;
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.notice-action:hover,
+.retry:hover {
+  transform: translateY(-1px);
+  background: var(--notice-btn-hover);
+}
+
+@keyframes slidein {
+  from {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ringout {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.page-error {
+  padding: 8px;
+}
+
+/* a failed re-check over a cached manifest: the shell stays usable (its frames
+   are real, only the health marks are old), so the failure is a bar above the
+   stage instead of the full-page notice. it costs the stage its own height,
+   which is why it only exists while the error does. */
+.recheck {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--amber);
+  background: rgba(255, 176, 32, 0.08);
+  border-bottom: 1px solid rgba(255, 176, 32, 0.35);
+}
+
+.recheck-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recheck-retry {
+  flex: none;
+  padding: 2px 10px;
+  border: 1px solid rgba(255, 176, 32, 0.5);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--amber);
+  font: inherit;
+  cursor: pointer;
+}
+
+.recheck-retry:hover {
+  background: rgba(255, 176, 32, 0.14);
+}
+
+.page-error .retry {
+  margin: 0 16px;
+}
+
+/* --------------------------------------------------------------- statusbar */
+.statusbar {
+  display: flex;
+  gap: 22px;
+  padding: 6px 14px;
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+
+.statusbar .is-bad {
+  margin-left: auto;
+  color: var(--red);
+}
+
+/* --------------------------------------------------------------- skeleton */
+.skeleton {
+  flex: 1;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sk-row {
+  display: flex;
+  gap: 8px;
+}
+
+.sk-chip,
+.sk-frame {
+  background: linear-gradient(90deg, var(--panel) 25%, var(--panel-2) 50%, var(--panel) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+  border-radius: 6px;
+}
+
+.sk-chip {
+  width: 108px;
+  height: 30px;
+}
+
+.sk-frame {
+  flex: 1;
+  min-height: 220px;
+  border: 1px solid var(--line);
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* ------------------------------------------------------- proton history tab */
+.proton-wrap {
+  margin: 16px;
+  overflow: auto;
+  animation: slidein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.proton-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.proton-title {
+  font-size: 13px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.proton-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.proton-note {
+  margin: 8px 0 12px;
+  font-size: 12px;
+}
+
+.proton-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.proton-table th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  padding: 7px 10px;
+  font-weight: 500;
+  color: var(--dim);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.proton-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+/* day-based coloring for proton history (Sunday=0 .. Saturday=6) */
+.proton-table tr.proton-day-0 {
+  --day-color: #fb7185;
+  --day-bg: rgba(251, 113, 133, 0.08);
+  --day-bg-hover: rgba(251, 113, 133, 0.16);
+}
+.proton-table tr.proton-day-1 {
+  --day-color: #38bdf8;
+  --day-bg: rgba(56, 189, 248, 0.08);
+  --day-bg-hover: rgba(56, 189, 248, 0.16);
+}
+.proton-table tr.proton-day-2 {
+  --day-color: #34d399;
+  --day-bg: rgba(52, 211, 153, 0.08);
+  --day-bg-hover: rgba(52, 211, 153, 0.16);
+}
+.proton-table tr.proton-day-3 {
+  --day-color: #fbbf24;
+  --day-bg: rgba(251, 191, 36, 0.08);
+  --day-bg-hover: rgba(251, 191, 36, 0.16);
+}
+.proton-table tr.proton-day-4 {
+  --day-color: #c084fc;
+  --day-bg: rgba(192, 132, 252, 0.08);
+  --day-bg-hover: rgba(192, 132, 252, 0.16);
+}
+.proton-table tr.proton-day-5 {
+  --day-color: #2dd4bf;
+  --day-bg: rgba(45, 212, 191, 0.08);
+  --day-bg-hover: rgba(45, 212, 191, 0.16);
+}
+.proton-table tr.proton-day-6 {
+  --day-color: #818cf8;
+  --day-bg: rgba(129, 140, 248, 0.08);
+  --day-bg-hover: rgba(129, 140, 248, 0.16);
+}
+
+[data-theme="light"] .proton-table tr.proton-day-0 {
+  --day-color: #e11d48;
+  --day-bg: rgba(225, 29, 72, 0.05);
+  --day-bg-hover: rgba(225, 29, 72, 0.12);
+}
+[data-theme="light"] .proton-table tr.proton-day-1 {
+  --day-color: #0284c7;
+  --day-bg: rgba(2, 132, 199, 0.05);
+  --day-bg-hover: rgba(2, 132, 199, 0.12);
+}
+[data-theme="light"] .proton-table tr.proton-day-2 {
+  --day-color: #059669;
+  --day-bg: rgba(5, 150, 105, 0.05);
+  --day-bg-hover: rgba(5, 150, 105, 0.12);
+}
+[data-theme="light"] .proton-table tr.proton-day-3 {
+  --day-color: #d97706;
+  --day-bg: rgba(217, 119, 6, 0.05);
+  --day-bg-hover: rgba(217, 119, 6, 0.12);
+}
+[data-theme="light"] .proton-table tr.proton-day-4 {
+  --day-color: #7c3aed;
+  --day-bg: rgba(124, 58, 237, 0.05);
+  --day-bg-hover: rgba(124, 58, 237, 0.12);
+}
+[data-theme="light"] .proton-table tr.proton-day-5 {
+  --day-color: #0891b2;
+  --day-bg: rgba(8, 145, 178, 0.05);
+  --day-bg-hover: rgba(8, 145, 178, 0.12);
+}
+[data-theme="light"] .proton-table tr.proton-day-6 {
+  --day-color: #4f46e5;
+  --day-bg: rgba(79, 70, 229, 0.05);
+  --day-bg-hover: rgba(79, 70, 229, 0.12);
+}
+
+.proton-table tbody tr.proton-row {
+  background: var(--day-bg, transparent);
+  transition: background 0.15s ease;
+}
+
+.proton-table tbody tr.proton-row:hover {
+  background: var(--day-bg-hover, var(--panel));
+}
+
+.proton-table tbody tr.proton-row td:first-child {
+  border-left: 3px solid var(--day-color, transparent);
+}
+
+.proton-day-badge {
+  display: inline-block;
+  vertical-align: middle;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  background: var(--day-bg-hover);
+  color: var(--day-color);
+  border: 1px solid var(--day-color);
+  margin-right: 8px;
+}
+
+.proton-date-label {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.proton-time-label {
+  margin-left: 5px;
+  font-size: 11.5px;
+}
+
+.proton-table tr.proton-day-boundary td {
+  border-top: 2px solid var(--line-2);
+}
+
+.proton-server {
+  color: var(--accent);
+}
+
+.proton-table tr.is-open td:last-child {
+  color: var(--amber);
+}
+
+/* ------------------------------------------------------------- mail section */
+.mail-app {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  overflow: hidden;
+  position: relative;
+}
+
+.mail-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+  z-index: 4;
+}
+
+.mail-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 650;
+  font-size: 13px;
+  color: var(--fg);
+}
+
+.mail-brand-logo {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  animation: mail-fly 3.4s ease-in-out infinite;
+}
+
+.mail-brand-name {
+  text-transform: capitalize;
+  letter-spacing: 0.02em;
+}
+
+.mail-count {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--dim);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mail-rest-pill {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  background: var(--accent-muted);
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+.mail-cache-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--amber);
+  background: rgba(255, 176, 32, 0.09);
+  border: 1px solid rgba(255, 176, 32, 0.35);
+  white-space: nowrap;
+}
+
+.mail-cache-pill.is-failed {
+  color: var(--red);
+  background: rgba(255, 95, 86, 0.1);
+  border-color: rgba(255, 95, 86, 0.38);
+}
+
+.mail-cache-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: mail-pulse 1.2s ease-in-out infinite;
+}
+
+.mail-folders {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.mail-folder-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--dim);
+  cursor: pointer;
+  transition: all 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mail-folder-btn:hover {
+  color: var(--fg);
+  border-color: var(--line-2);
+  transform: translateY(-1.5px);
+}
+
+.mail-folder-btn.is-active {
+  background: var(--chip-active);
+  border-color: var(--accent);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.mail-filter-acct select,
+.mail-search-wrap input {
+  font-family: var(--sans);
+  color: var(--fg);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 9px;
+  outline: none;
+  font-size: 12px;
+  transition: border-color 0.16s, box-shadow 0.16s;
+}
+
+.mail-filter-acct select:focus,
+.mail-search-wrap input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-muted);
+}
+
+.mail-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.mail-search-wrap input {
+  width: 210px;
+  padding-left: 28px;
+}
+
+.mail-search-ico {
+  position: absolute;
+  left: 8px;
+  color: var(--dim);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+
+.mail-shown-pill {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  padding: 2.5px 8px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.mail-spacer {
+  flex: 1;
+}
+
+.mail-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.mail-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mail-copy-btn {
+  background: var(--accent-muted);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.mail-copy-btn:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: 0 4px 14px rgba(77, 215, 255, 0.18);
+}
+
+.mail-del-btn {
+  background: rgba(255, 95, 86, 0.1);
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.mail-del-btn:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: 0 4px 14px rgba(255, 95, 86, 0.22);
+}
+
+.mail-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.mail-refresh-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--dim);
+  cursor: pointer;
+  transition: all 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mail-refresh-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  transform: translateY(-1.5px) rotate(90deg);
+}
+
+.mail-refresh-btn.is-spinning svg {
+  animation: mail-spin 0.8s linear infinite;
+}
+
+/* Failure banner */
+.mail-failure-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 9px 16px;
+  background: var(--notice-bg);
+  border-bottom: 1px solid var(--red);
+  color: var(--notice-fg);
+  font-size: 12.5px;
+  animation: mail-drop 0.22s ease-out;
+  flex: 0 0 auto;
+}
+
+.mail-banner-icon {
+  color: var(--red);
+  margin-top: 1px;
+}
+
+.mail-banner-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.mail-banner-title {
+  font-size: 12.5px;
+  color: var(--notice-title);
+}
+
+.mail-banner-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mail-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 4px 0;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: rgba(255, 95, 86, 0.08);
+  border: 1px solid rgba(255, 95, 86, 0.25);
+}
+
+.mail-banner-acct {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--notice-title);
+}
+
+.mail-banner-hint {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-style: italic;
+  opacity: 0.8;
+}
+.mail-banner-err {
+  color: var(--dim);
+}
+
+.mail-reauth-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: var(--notice-btn);
+  border: 1px solid var(--red);
+  color: var(--notice-title);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.mail-reauth-btn:hover {
+  background: var(--notice-btn-hover);
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+.mail-banner-retry {
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  padding: 3px 6px;
+}
+
+/* Split Main Layout */
+.mail-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5px clamp(320px, var(--mail-pane-pct, 46%), calc(100% - 380px));
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.mail-app.is-reading .mail-main {
+  grid-template-columns: 1fr;
+}
+
+.mail-app.is-reading .mail-list-pane,
+.mail-app.is-reading .mail-splitter {
+  display: none;
+}
+
+.mail-list-pane {
+  overflow: auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.mail-splitter {
+  cursor: col-resize;
+  background: transparent;
+  box-shadow: inset 1px 0 0 var(--line);
+  transition: background 0.16s;
+}
+
+.mail-splitter:hover,
+.mail-splitter:focus-visible {
+  background: var(--accent);
+}
+
+.mail-reading-pane {
+  overflow: auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+}
+
+/* Mail Table */
+.mail-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.mail-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--dim);
+  background: var(--panel-2);
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.th-chk,
+.td-chk {
+  width: 32px;
+  text-align: center;
+}
+
+.th-num,
+.td-num {
+  width: 36px;
+  text-align: right;
+  padding-right: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.th-from,
+.td-from {
+  width: 180px;
+  max-width: 180px;
+}
+
+.from-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.from-acct {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--accent);
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.th-subj,
+.td-subj {
+  max-width: 0;
+  width: auto;
+}
+
+.subj-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--fg);
+}
+
+.thread-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: 8px;
+  padding: 0 7px 0 4px;
+  height: 18px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg3, rgba(128, 128, 128, 0.15));
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  flex: none;
+  vertical-align: 1px;
+}
+
+.thread-badge:hover {
+  color: var(--fg);
+  border-color: var(--dim);
+}
+
+.ico-mail-thread {
+  transition: transform 0.2s ease;
+  animation: mail-thread-nudge 2.6s ease-in-out infinite;
+}
+
+.thread-badge.is-open .ico-mail-thread {
+  transform: rotate(90deg);
+  animation: none;
+}
+
+@keyframes mail-thread-nudge {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(2px);
+  }
+}
+
+.mail-row.is-thread-child td {
+  background: rgba(128, 128, 128, 0.06);
+}
+
+.mail-row.is-thread-child .td-subj {
+  padding-left: 34px;
+}
+
+.subj-star,
+.subj-star-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin-right: 6px;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  vertical-align: -2px;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.subj-star,
+.subj-star-btn.is-starred {
+  color: #f5b301;
+}
+
+.subj-star-btn.is-unstarred {
+  color: var(--dim);
+  opacity: 0.45;
+}
+
+.mail-row:hover .subj-star-btn.is-unstarred {
+  opacity: 0.85;
+}
+
+.subj-star-btn:hover {
+  color: #f5b301 !important;
+  opacity: 1 !important;
+  transform: scale(1.15);
+}
+
+.ico-mail-star.is-starred {
+  animation: mail-star-twinkle 3.2s ease-in-out infinite;
+}
+
+.ico-mail-star.is-unstarred {
+  animation: mail-star-idle 3.6s ease-in-out infinite;
+}
+
+.mail-row:hover .ico-mail-star {
+  animation: mail-star-twinkle 0.8s ease-in-out infinite;
+}
+
+@keyframes mail-star-idle {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes mail-star-twinkle {
+  0%, 100% {
+    transform: scale(1) rotate(0);
+  }
+  50% {
+    transform: scale(1.18) rotate(14deg);
+  }
+}
+
+.subj-clip {
+  display: inline-flex;
+  align-items: center;
+  color: var(--amber);
+  flex: none;
+}
+
+.th-when,
+.td-when {
+  width: 96px;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+.th-act,
+.td-act {
+  width: 72px;
+  text-align: right;
+  padding-right: 8px;
+}
+
+.mail-row {
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.mail-row:hover {
+  background: var(--btn-hover);
+}
+
+.mail-row.is-selected {
+  background: var(--chip-active);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.mail-row.is-open {
+  background: var(--panel-2);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.mail-row.is-deleting {
+  opacity: 0.45;
+  pointer-events: none;
+  background: rgba(255, 95, 86, 0.05);
+}
+
+.mail-row td {
+  padding: 8px 10px;
+  vertical-align: top;
+}
+
+.mail-custom-chk {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1.5px solid var(--dim);
+  background: var(--bg);
+  cursor: pointer;
+  transition: all 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
+  color: transparent;
+}
+
+.mail-custom-chk:hover {
+  border-color: var(--accent);
+  transform: scale(1.1);
+}
+
+.mail-custom-chk.is-checked {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.mail-custom-chk svg {
+  transform: scale(0.6);
+  opacity: 0;
+  transition: all 0.16s cubic-bezier(0.34, 1.8, 0.64, 1);
+}
+
+.mail-custom-chk.is-checked svg {
+  transform: scale(1);
+  opacity: 1;
+}
+
+/* Row hover actions */
+.row-hover-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  transform: translateX(4px);
+  transition: all 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mail-row:hover .row-hover-acts {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.row-act-btn {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 5px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--dim);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.row-act-btn:hover {
+  background: var(--panel-2);
+  border-color: var(--line);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.row-act-btn.is-danger:hover {
+  background: rgba(255, 95, 86, 0.12);
+  border-color: var(--red);
+  color: var(--red);
+}
+
+/* Reading Pane */
+.mail-view {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.mail-view-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 14px;
+}
+
+.mail-view-topbar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 7px;
+}
+
+.mail-soft-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mail-soft-btn:hover {
+  color: var(--fg);
+  border-color: var(--line-2);
+  transform: translateY(-1.5px);
+}
+
+.mail-soft-btn.is-danger {
+  color: var(--red);
+  background: rgba(255, 95, 86, 0.08);
+  border-color: rgba(255, 95, 86, 0.3);
+}
+
+.mail-soft-btn.is-danger:hover {
+  border-color: var(--red);
+  box-shadow: 0 4px 12px rgba(255, 95, 86, 0.2);
+}
+
+.mail-view-subject {
+  margin: 0 0 6px;
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 650;
+  word-break: break-word;
+  color: var(--fg);
+}
+
+.mail-view-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 12px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.meta-lbl {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-right: 4px;
+}
+
+.mail-tag {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent-muted);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
+.mail-view-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mail-body-iframe {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 420px;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+  display: block;
+}
+
+.mail-body-plain {
+  margin: 0;
+  padding: 16px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--fg);
+}
+
+.mail-placeholder,
+.mail-empty-state {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 30px;
+  color: var(--dim);
+}
+
+.placeholder-title,
+.mail-empty-title {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--fg);
+}
+
+.placeholder-hint,
+.mail-empty-hint {
+  font-size: 12px;
+  max-width: 320px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+
+.mail-placeholder kbd {
+  font-family: var(--mono);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 11px;
+}
+
+.mail-msg-error {
+  padding: 16px;
+  color: var(--notice-title);
+  font-size: 13px;
+}
+
+.mail-msg-error .err-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--red);
+  margin-bottom: 8px;
+}
+
+.err-code {
+  display: block;
+  background: var(--notice-bg);
+  border: 1px solid var(--red);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Skeleton Loaders */
+.mail-skeleton-wrap {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mail-skel-line {
+  height: 13px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--panel-2), var(--btn-hover), var(--panel-2));
+  background-size: 200% 100%;
+  animation: mail-shimmer 1.25s linear infinite;
+}
+
+/* Modal Dialog */
+.mail-modal-veil {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(2px);
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  animation: mail-fadein 0.18s ease-out;
+}
+
+.mail-modal-card {
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+  border-radius: 10px;
+  max-width: 440px;
+  width: 100%;
+  padding: 20px;
+  animation: mail-scalein 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.mail-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--red);
+  font-weight: 650;
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+
+.mail-modal-text {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dim);
+  margin: 0 0 18px;
+}
+
+.mail-modal-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Toast Notifications */
+.mail-toasts {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.mail-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  color: var(--fg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  animation: mail-slideup 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+  pointer-events: auto;
+}
+
+.mail-toast.is-ok {
+  border-left: 3px solid var(--green);
+}
+
+.mail-toast.is-bad {
+  border-left: 3px solid var(--red);
+}
+
+.toast-ico {
+  display: grid;
+  place-items: center;
+}
+
+.mail-toast.is-ok .toast-ico {
+  color: var(--green);
+}
+
+.mail-toast.is-bad .toast-ico {
+  color: var(--red);
+}
+
+/* ---------------- Motion Keyframes (Rule 10: All icons get motion) */
+@keyframes mail-fly {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+@keyframes mail-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+@keyframes mail-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mail-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mail-fadein {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mail-scalein {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mail-slideup {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mail-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Icon specific keyframes */
+.ico-mail-inbox .ico-mail-flap {
+  transform-origin: top center;
+  animation: mail-flap-wiggle 3s ease-in-out infinite;
+}
+
+.mail-folder-btn:hover .ico-mail-inbox .ico-mail-flap {
+  animation: mail-flap-wiggle 1s ease-in-out infinite;
+}
+
+@keyframes mail-flap-wiggle {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+
+.ico-mail-spam .ico-mail-shield {
+  animation: mail-shield-pulse 2.8s ease-in-out infinite;
+}
+
+.mail-folder-btn:hover .ico-mail-spam .ico-mail-shield {
+  animation: mail-shield-pulse 1s ease-in-out infinite;
+}
+
+@keyframes mail-shield-pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.ico-mail-trash .ico-mail-lid,
+.ico-mail-trash-action .ico-mail-lid {
+  transform-origin: 3px 6px;
+  animation: mail-lid-rock 2.6s ease-in-out infinite;
+}
+
+.mail-folder-btn:hover .ico-mail-trash .ico-mail-lid,
+.mail-del-btn:hover .ico-mail-trash-action .ico-mail-lid,
+.row-act-btn.is-danger:hover .ico-mail-trash-action .ico-mail-lid {
+  animation: mail-lid-rock 0.7s ease-in-out infinite;
+}
+
+@keyframes mail-lid-rock {
+  0%, 100% {
+    transform: rotate(0);
+  }
+  25% {
+    transform: rotate(-10deg);
+  }
+  75% {
+    transform: rotate(8deg);
+  }
+}
+
+.ico-mail-copy .ico-mail-sheet {
+  animation: mail-sheet-sway 2.6s ease-in-out infinite;
+}
+
+.mail-copy-btn:hover .ico-mail-copy .ico-mail-sheet,
+.row-act-btn:hover .ico-mail-copy .ico-mail-sheet {
+  animation: mail-sheet-sway 0.8s ease-in-out infinite;
+}
+
+@keyframes mail-sheet-sway {
+  0%, 100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(-1.5px, -1.5px);
+  }
+}
+
+.ico-mail-clip {
+  animation: mail-clip-sway 3s ease-in-out infinite;
+}
+
+.mail-row:hover .ico-mail-clip {
+  animation: mail-clip-sway 0.7s ease-in-out infinite;
+}
+
+@keyframes mail-clip-sway {
+  0%, 100% {
+    transform: rotate(0);
+  }
+  30% {
+    transform: rotate(-12deg);
+  }
+  70% {
+    transform: rotate(12deg);
+  }
+}
+
+.ico-mail-expand,
+.ico-mail-shrink {
+  animation: mail-arrow-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes mail-arrow-pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+.ico-mail-back {
+  animation: mail-back-nudge 2.2s ease-in-out infinite;
+}
+
+.mail-back-btn:hover .ico-mail-back {
+  animation: mail-back-nudge 0.6s ease-in-out infinite;
+}
+
+@keyframes mail-back-nudge {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-2.5px);
+  }
+}
+
+.ico-mail-reauth {
+  animation: mail-reauth-pulse 2s ease-in-out infinite;
+}
+
+.mail-reauth-btn:hover .ico-mail-reauth {
+  animation: mail-reauth-pulse 0.6s ease-in-out infinite;
+}
+
+@keyframes mail-reauth-pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.18);
+  }
+}
+
+.ico-mail-alert {
+  animation: mail-alert-shake 3s ease-in-out infinite;
+}
+
+@keyframes mail-alert-shake {
+  0%, 88%, 100% {
+    transform: translateX(0);
+  }
+  92% {
+    transform: translateX(-2px);
+  }
+  96% {
+    transform: translateX(2px);
+  }
+}
+
+.ico-mail-big {
+  color: var(--dim);
+  animation: mail-big-bob 3.2s ease-in-out infinite;
+}
+
+@keyframes mail-big-bob {
+  0%, 100% {
+    transform: translateY(0) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(3deg);
+  }
+}
+
+.ico-mail-spin {
+  display: inline-block;
+  vertical-align: middle;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: mail-spin 0.7s linear infinite;
+}
+
+/* ----------------------------------------------------------- vault tab */
+.vault-wrap {
+  margin: 16px;
+  overflow: auto;
+  animation: slidein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.vault-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vault-title {
+  font-size: 13px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.vault-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.vault-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  font-family: var(--mono);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.refresh-btn:hover:not(:disabled) {
+  background: var(--surface-sunken);
+  border-color: var(--text-dim);
+}
+
+.refresh-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.vault-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+/* Loud last-updated / cache badge for pages with caching mechanisms */
+.last-updated-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  color: var(--text-dim, #94a3b8);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.last-updated-badge.is-fresh {
+  background: rgba(34, 197, 94, 0.09);
+  border-color: rgba(34, 197, 94, 0.35);
+  color: #4ade80;
+}
+
+.last-updated-badge.is-cached {
+  background: rgba(56, 189, 248, 0.09);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+}
+
+.last-updated-badge.is-stale {
+  background: rgba(234, 179, 8, 0.1);
+  border-color: rgba(234, 179, 8, 0.4);
+  color: #facc15;
+}
+
+.last-updated-badge.is-loading {
+  opacity: 0.6;
+}
+
+.last-updated-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+  animation: badge-pulse-breathing 1.8s infinite ease-in-out;
+}
+
+.last-updated-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.last-updated-time {
+  color: var(--text, #f1f5f9);
+  font-weight: 600;
+}
+
+.last-updated-rel {
+  font-size: 10.5px;
+  opacity: 0.85;
+}
+
+.last-updated-pill {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.last-updated-badge.is-fresh .last-updated-pill {
+  background: #22c55e;
+  color: #052e16;
+}
+
+.last-updated-badge.is-cached .last-updated-pill {
+  background: #38bdf8;
+  color: #082f49;
+}
+
+.last-updated-badge.is-stale .last-updated-pill {
+  background: #facc15;
+  color: #422006;
+}
+
+@keyframes badge-pulse-breathing {
+  0%, 100% {
+    transform: scale(0.9);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+}
+
+/* the verdict chip: the one thing this tab exists to answer */
+.vault-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+}
+
+.vault-chip.is-unlocked {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+
+.vault-chip.is-locked {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+
+.vault-chip.is-signed-out {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
+
+/* facts grid: label above value, mono values, wraps at narrow widths */
+.vault-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px 18px;
+  margin: 14px 0 10px;
+  padding: 12px 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.vault-facts div {
+  min-width: 0;
+}
+
+.vault-facts dt {
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 2px;
+}
+
+.vault-facts dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vault-facts dd.is-warn {
+  color: var(--amber);
+}
+
+/* the session key value carries the grant AND the remaining time - it needs
+   two lines instead of an ellipsis. */
+.vault-facts dd.is-wrap {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.vault-mono {
+  color: var(--dim);
+}
+
+.vault-note {
+  margin: 4px 0 14px;
+  font-size: 12px;
+}
+
+.vault-note code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+
+.vault-history-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 16px 0 8px;
+}
+
+.vault-history-title {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.vault-history-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.vault-table {
+  /* five columns: compact width so columns stay comfortably close */
+  width: auto;
+  min-width: 760px;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.vault-table th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  padding: 7px 10px;
+  font-weight: 500;
+  color: var(--dim);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.vault-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.vault-row.is-unlocked {
+  --row-tint: color-mix(in srgb, var(--green) 7%, transparent);
+}
+.vault-row.is-locked {
+  --row-tint: color-mix(in srgb, var(--amber) 6%, transparent);
+}
+
+.vault-row:hover {
+  background: var(--row-tint, transparent);
+}
+
+.vault-when {
+  color: var(--dim);
+}
+
+.vault-from {
+  color: var(--dim);
+}
+
+.vault-arrow {
+  color: var(--line-2);
+}
+
+.vault-to.is-unlocked {
+  color: var(--green);
+}
+
+.vault-to.is-locked {
+  color: var(--amber);
+}
+
+.vault-identity {
+  padding: 4px 10px;
+}
+
+/* the grant and the window: "unlocked for 12 hours" / "after 5h 01m - early" */
+.vault-window {
+  padding: 4px 10px;
+  color: var(--dim);
+}
+
+.vault-window.is-early {
+  color: var(--amber);
+}
+
+.vault-caller-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  vertical-align: middle;
+}
+
+.vault-caller-icon {
+  display: inline-block;
+  font-size: 13px;
+  line-height: 1;
+  animation: vault-icon-bob 3s ease-in-out infinite;
+}
+
+.vault-caller-icon.is-browser {
+  animation: vault-icon-spin-slow 12s linear infinite;
+}
+
+.vault-caller-icon.is-system {
+  animation: vault-icon-pulse 2s ease-in-out infinite;
+}
+
+.vault-caller-icon.is-cli {
+  animation: vault-icon-tilt 3s ease-in-out infinite;
+}
+
+@keyframes vault-icon-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+@keyframes vault-icon-spin-slow {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes vault-icon-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+
+@keyframes vault-icon-tilt {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-5deg); }
+  75% { transform: rotate(5deg); }
+}
+
+.vault-caller-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.vault-caller-agent {
+  font-weight: 500;
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.vault-caller-model {
+  margin-left: 5px;
+  color: var(--dim);
+  font-size: 11px;
+  font-weight: normal;
+}
+
+.vault-caller-context {
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+.vault-caller-host {
+  color: var(--dim);
+  opacity: 0.8;
+  font-size: 10px;
+}
+
+.vault-caller-empty {
+  color: var(--dim);
+  opacity: 0.5;
+  font-size: 11px;
+}
+
+/* the unlock request button: the one action this tab offers */
+.vault-unlock {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.vault-unlock:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.vault-unlock:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.vault-unlock:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* what happened after the click, in the user's face rather than in a console */
+.vault-request {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+}
+
+.vault-request.is-sent {
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  color: var(--green);
+}
+
+.vault-request.is-bad {
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+  color: var(--red);
+}
+
+/* the number-matching code: the biggest thing on the row on purpose */
+.vault-request-code {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  line-height: 1;
+  padding: 6px 10px;
+  margin-right: 10px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  vertical-align: middle;
+}
+
+/* ---- minimax code accounts ---------------------------------------------
+   same shape as the vault tab: verdict chip, facts grid, one table, and a
+   banner for whatever the helper last said. the state tones are the helper's
+   own words -- live / active / stored / expired-token / grant-dead. */
+.accounts-wrap {
+  margin: 16px;
+  overflow: auto;
+  animation: slidein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.accounts-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.accounts-title {
+  font-size: 13px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.accounts-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.accounts-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+}
+
+.accounts-chip.is-live {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+
+.accounts-chip.is-warn {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+
+.accounts-chip.is-dead {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
+
+.accounts-action {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  padding: 5px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  color: var(--fg);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.accounts-action:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--btn-hover);
+}
+
+.accounts-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* what happened after the press, in the user's face rather than in a console */
+.accounts-banner {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+}
+
+.accounts-banner.is-sent {
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  color: var(--green);
+}
+
+.accounts-banner.is-bad {
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+  color: var(--red);
+}
+
+/* a state that needs a human, not a fault: an unnamed sign-in, a login that went
+   good but banked nothing. same amber as the chip so "act on this" reads alike. */
+.accounts-banner.is-warn {
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  color: var(--amber);
+}
+
+.accounts-code {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  line-height: 1;
+  padding: 6px 10px;
+  margin-right: 10px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  vertical-align: middle;
+}
+
+.accounts-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* a text button inside a banner: same underline affordance as the approval link
+   next to it, but it is a button -- reset the chrome so it reads as the same
+   kind of action, not a fake link. */
+button.accounts-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: opacity 120ms ease;
+}
+
+button.accounts-link:hover {
+  opacity: 0.75;
+}
+
+button.accounts-link:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.accounts-ago {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  opacity: 0.75;
+}
+
+.accounts-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px 18px;
+  margin: 14px 0 10px;
+  padding: 12px 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.accounts-facts div {
+  min-width: 0;
+}
+
+.accounts-facts dt {
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 2px;
+}
+
+.accounts-facts dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accounts-facts dd.is-warn {
+  color: var(--amber);
+}
+
+.accounts-facts dd.is-live {
+  color: var(--green);
+}
+
+/* the AI allowance bars. the fill is the only moving part and it is the point:
+ * a window that is nearly spent slides visibly into amber, then red. bar widths
+ * transition rather than snapping so a re-read reads as a change, not a flicker. */
+.usage-panel {
+  margin: 12px 0 10px;
+  padding: 12px 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.usage-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.usage-title {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.usage-chip {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.usage-chip.is-ok {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  animation: usage-breathe 3.4s ease-in-out infinite;
+}
+
+.usage-chip.is-warn {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 55%, transparent);
+  animation: usage-breathe 2.2s ease-in-out infinite;
+}
+
+.usage-chip.is-bad {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 55%, transparent);
+  animation: usage-breathe 1.4s ease-in-out infinite;
+}
+
+.usage-profile {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-bars {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+/* the recorded quota of an account: what was left of it, and when it
+   refills. two stacked lines so the numbers never wrap mid-word in the
+   narrow panel column. */
+.accounts-quota {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* one shared limit: the lane name the IDE gives the group of models, and the
+   server's own sentence about what is in it. */
+.usage-lane {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.usage-lane:first-of-type {
+  margin-top: 12px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.usage-lane-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.usage-lane-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.usage-lane-sub {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.usage-bar-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.usage-bar-label {
+  color: var(--fg);
+  min-width: 96px;
+}
+
+.usage-bar-value {
+  color: var(--dim);
+}
+
+.usage-bar-percent {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-bar-percent.is-ok {
+  color: var(--green);
+}
+
+.usage-bar-percent.is-warn {
+  color: var(--amber);
+}
+
+.usage-bar-percent.is-bad {
+  color: var(--red);
+}
+
+.usage-track {
+  position: relative;
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--line) 70%, transparent);
+  overflow: hidden;
+}
+
+.usage-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--green);
+  transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.4s ease;
+  animation: usage-sheen 2.8s ease-in-out infinite;
+}
+
+.usage-fill.is-warn {
+  background: var(--amber);
+}
+
+.usage-fill.is-bad {
+  background: var(--red);
+}
+
+.usage-bar-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+@keyframes usage-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes usage-sheen {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-chip.is-ok,
+  .usage-chip.is-warn,
+  .usage-chip.is-bad,
+  .usage-fill,
+  .usage-mini-fill,
+  .usage-dot {
+    animation: none;
+  }
+}
+
+/* the per-row usage cell. it is a button because the read is the point -- one
+ * press mints a token for THAT profile and asks the backend once -- and it also
+ * opens the full bars underneath. never a static icon: the dot breathes while a
+ * read is out and the mini fills carry the same sheen as the big ones. */
+.accounts-usage {
+  min-width: 132px;
+}
+
+.usage-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: none;
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+}
+
+.usage-cell:hover {
+  border-color: var(--line-2);
+  background: var(--btn-hover);
+}
+
+.usage-cell:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.usage-cell.is-open {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.usage-cell.is-bad {
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+}
+
+.usage-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dim);
+  letter-spacing: 0.04em;
+}
+
+.usage-state.is-reading {
+  color: var(--accent);
+}
+
+.usage-state.is-bad {
+  color: var(--red);
+}
+
+.usage-state.is-uncapped {
+  color: var(--green);
+}
+
+/* the dot says "not read yet" and nothing else moves until you press. once the
+ * read is out it pulses, so the cell is visibly working, not stuck. */
+.usage-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.usage-state.is-reading .usage-dot {
+  animation: usage-breathe 1s ease-in-out infinite;
+}
+
+.usage-mini-row {
+  display: grid;
+  grid-template-columns: 40px 1fr 30px;
+  align-items: center;
+  gap: 6px;
+}
+
+.usage-mini-label {
+  color: var(--dim);
+}
+
+.usage-mini-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--line) 70%, transparent);
+  overflow: hidden;
+}
+
+.usage-mini-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--green);
+  animation: usage-sheen 2.8s ease-in-out infinite;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.4s ease;
+}
+
+.usage-mini-fill.is-warn {
+  background: var(--amber);
+}
+
+.usage-mini-fill.is-bad {
+  background: var(--red);
+}
+
+.usage-mini-pct {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-mini-pct.is-ok {
+  color: var(--green);
+}
+
+.usage-mini-pct.is-warn {
+  color: var(--amber);
+}
+
+.usage-mini-pct.is-bad {
+  color: var(--red);
+}
+
+/* the expanded row: the full bars, drawn by the same component the live panel
+ * uses, so a pool row and the live account never disagree. the row's own tint
+ * says it is open, and the detail list is inset under it. */
+.accounts-table tr.accounts-row.is-open td {
+  border-bottom-color: transparent;
+}
+
+.accounts-detail-row td.accounts-detail {
+  padding: 4px 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.accounts-detail .usage-bars {
+  margin-top: 4px;
+}
+
+.accounts-detail .accounts-banner {
+  margin: 0;
+}
+
+.accounts-history-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 16px 0 8px;
+}
+
+.accounts-history-title {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.accounts-history-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.accounts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.accounts-table th {
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+/* the header row IS the sort control: the caret answers every press (two keyframe
+   names, so flipping direction restarts the motion instead of sitting unchanged)
+   and the column that drives the order says so. */
+.accounts-table th.is-sorted {
+  color: var(--fg);
+  border-bottom-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.accounts-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.accounts-sort:hover {
+  color: var(--fg);
+}
+
+.accounts-caret {
+  font-size: 8.5px;
+  line-height: 1;
+  color: var(--dim);
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+
+.accounts-sort:hover .accounts-caret {
+  transform: translateY(-1px);
+  color: var(--fg);
+}
+
+.accounts-caret.is-asc {
+  color: var(--accent);
+  animation: accounts-caret-up 0.22s ease-out;
+}
+
+.accounts-caret.is-desc {
+  color: var(--accent);
+  animation: accounts-caret-down 0.22s ease-out;
+}
+
+@keyframes accounts-caret-up {
+  from {
+    transform: rotate(180deg) scale(0.7);
+    opacity: 0.2;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes accounts-caret-down {
+  from {
+    transform: rotate(-180deg) scale(0.7);
+    opacity: 0.2;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.accounts-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  vertical-align: middle;
+}
+
+.accounts-row.is-live td {
+  background: color-mix(in srgb, var(--green) 7%, transparent);
+}
+
+/* the row you are switched into right now, or one you switched to today. kept
+ * after .is-live so it wins the equal-specificity cascade when the current or
+ * just-switched row is also the live one -- that is the more useful fact, so it
+ * takes the colour. the current account keeps this tint after the day rolls
+ * over, because you are still in it. */
+.accounts-row.is-switched td {
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
+
+.accounts-row:hover {
+  background: var(--btn-hover);
+}
+
+/* the survey column: one tick per profile, the operator's own note that they
+ * have dealt with that account. it is the mail list's checkbox shape (same box,
+ * same spring curve) under the pool's own class, so the two read as one control
+ * -- and it still moves, because a static icon is not allowed in this shell: the
+ * box lifts on hover and the tick scales in from 0.6 when it is set. */
+.accounts-table th.accounts-chk-head,
+.accounts-table td.accounts-chk-cell {
+  width: 34px;
+  text-align: center;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.accounts-chk {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1.5px solid var(--dim);
+  background: var(--bg);
+  cursor: pointer;
+  transition: all 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
+  color: transparent;
+}
+
+.accounts-chk:hover {
+  border-color: var(--accent);
+  transform: scale(1.1);
+}
+
+.accounts-chk:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+
+.accounts-chk.is-checked {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.accounts-chk svg {
+  transform: scale(0.6);
+  opacity: 0;
+  transition: all 0.16s cubic-bezier(0.34, 1.8, 0.64, 1);
+}
+
+.accounts-chk.is-checked svg {
+  transform: scale(1);
+  opacity: 1;
+}
+
+.accounts-account {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.accounts-email {
+  font-size: 12.5px;
+}
+
+/* the inline rename editor: the label becomes a field you can type in, right
+   where the wrong label was. */
+.accounts-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.accounts-edit-input {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--bg-2, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 5px;
+  padding: 3px 7px;
+  min-width: 220px;
+}
+
+.accounts-edit-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.accounts-name {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.accounts-flag {
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+
+.accounts-state {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.accounts-state.is-live {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+}
+
+.accounts-state.is-active {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.accounts-state.is-warn {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+}
+
+.accounts-state.is-dead {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+}
+
+/* the daily check-in column: MiniMax's own seven-day panel, one chip per
+ * profile. "claimable" breathes because it is the one state that wants a press
+ * today -- a missed day is a missed reward -- and a static chip would be the
+ * kind of dead icon this shell does not allow. the breath is drawn from
+ * currentColor so the same animation serves the accent-coloured "reading" chip
+ * and the green "ready" one. */
+.accounts-table th.accounts-checkin-head,
+.accounts-table td.accounts-checkin,
+.accounts-table th.accounts-streak-head,
+.accounts-table td.accounts-streak,
+.accounts-table th.accounts-credits-head,
+.accounts-table td.accounts-credits {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.accounts-checkin-head.is-busy,
+.accounts-streak-head.is-busy,
+.accounts-credits-head.is-busy {
+  color: var(--accent);
+}
+
+.accounts-streak-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-2, rgba(128, 128, 128, 0.08));
+  border: 1px solid var(--line-2);
+  color: var(--fg);
+}
+
+.accounts-streak-flame {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+  animation: accounts-flame-flicker 1.8s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+@keyframes accounts-flame-flicker {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  25% {
+    transform: scale(1.12) rotate(-5deg);
+  }
+  75% {
+    transform: scale(1.08) rotate(5deg);
+  }
+}
+
+.accounts-signin {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.accounts-signin.is-claimable {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 60%, transparent);
+  animation: accounts-claim-breathe 2.6s ease-in-out infinite;
+}
+
+.accounts-signin.is-claimed {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+}
+
+.accounts-signin.is-reading {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  animation: accounts-claim-breathe 1.4s ease-in-out infinite;
+}
+
+.accounts-signin.is-unreadable {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+}
+
+.accounts-signin.is-unknown {
+  border-style: dashed;
+}
+
+.accounts-signin.is-revalidating,
+.accounts-streak-badge.is-revalidating {
+  opacity: 0.72;
+  filter: grayscale(0.15);
+  transition: opacity 0.25s ease, filter 0.25s ease;
+}
+
+.accounts-head-revalidating-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-left: 4px;
+  vertical-align: middle;
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  0%, 100% {
+    opacity: 0.3;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+.accounts-signin-points {
+  font-family: var(--mono);
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+@keyframes accounts-claim-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 0%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 16%, transparent);
+  }
+}
+
+.accounts-mono {
+  color: var(--dim);
+}
+
+.accounts-verbs {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.accounts-verb {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  padding: 3px 9px;
+  margin-left: 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.accounts-verb:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--btn-hover);
+}
+
+.accounts-verb:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* a spent chain: the only honest verb left is a new browser sign-in */
+.accounts-verb.is-again {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+}
+
+/* the reward waiting today: the one verb with a deadline, so it takes the green
+ * and breathes with the chip it sits beside. */
+.accounts-verb.is-claim {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 60%, transparent);
+  animation: accounts-claim-breathe 2.6s ease-in-out infinite;
+}
+
+/* the qoder check-in cell: the chip and the verb that acts on it sit on one
+ * line, so a row never wraps into two lines because a credit is waiting. */
+.accounts-checkin-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.accounts-note {
+  margin: 14px 0 4px;
+  font-size: 12px;
+}
+
+.accounts-note code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+
+/* the address is typed, never guessed: MiniMax reports none for google-bound
+   accounts, so add-account and adopt-this-sign-in both read from this field.
+   same shape as the mail search box, mono because it holds an identifier. */
+.accounts-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.accounts-field-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+/* while the live sign-in has no name on it this field IS the action, and the
+   banner above says so -- so it has to catch the eye from across the header. */
+.accounts-field.is-needed .accounts-field-label {
+  color: var(--amber);
+}
+
+.accounts-field.is-needed .accounts-input:not(:focus) {
+  animation: accounts-name-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes accounts-name-pulse {
+  0%,
+  100% {
+    border-color: color-mix(in srgb, var(--amber) 30%, transparent);
+    box-shadow: none;
+  }
+  50% {
+    border-color: color-mix(in srgb, var(--amber) 70%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 12%, transparent);
+  }
+}
+
+.accounts-input {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 9px;
+  width: 210px;
+  outline: none;
+  transition: border-color 0.16s, box-shadow 0.16s;
+}
+
+.accounts-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-muted);
+}
+
+.accounts-input:disabled {
+  opacity: 0.55;
+}
+
+/* who named this profile -- the helper's emailSource, not a guess */
+.accounts-flag.is-source {
+  color: var(--dim);
+  border-color: var(--line-2);
+}
+
+/* a sign-in attempt that already stopped moving: readable, not a live prompt */
+.accounts-banner.is-past {
+  color: var(--dim);
+  border-color: var(--line);
+  background: transparent;
+}
+
+/* the minimax code subtab mark: rows slide as the ring turns -- nothing sits still */
+.ico-minimax-row,
+.ico-minimax-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ico-minimax-row {
+  fill: currentColor;
+  opacity: 0.85;
+  animation: minimax-slide 2.9s ease-in-out infinite;
+}
+
+.ico-minimax-ring {
+  transform-origin: 17.6px 15.6px;
+  animation: spin 6.5s linear infinite;
+}
+
+@keyframes minimax-slide {
+  0%,
+  100% {
+    transform: translateX(0);
+    opacity: 0.6;
+  }
+  45% {
+    transform: translateX(2.2px);
+    opacity: 1;
+  }
+  70% {
+    transform: translateX(0.6px);
+    opacity: 0.8;
+  }
+}
+
+/* the adcode subtab mark: code marks scan across the window while the swap
+   arrow keeps turning -- nothing sits still */
+.ico-adcode-brace,
+.ico-adcode-key {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ico-adcode-brace {
+  animation: adcode-scan 2.4s ease-in-out infinite;
+}
+
+.ico-adcode-key {
+  animation: adcode-key 3.2s ease-in-out infinite;
+}
+
+@keyframes adcode-scan {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: translateX(-0.4px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(1.1px);
+  }
+}
+
+@keyframes adcode-key {
+  0%,
+  55%,
+  100% {
+    transform: rotate(0deg);
+  }
+  75% {
+    transform: rotate(24deg);
+  }
+}
+
+/* the trae subtab mark: the code marks scan across the window while the swap
+   arrow turns -- the whole signed-in session is ONE token file Trae reads once
+   per launch, so the swap IS the switch. nothing sits still. */
+.ico-trae-mark,
+.ico-trae-swap {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ico-trae-mark {
+  fill: currentColor;
+  animation: trae-scan 2.4s ease-in-out infinite;
+}
+
+.ico-trae-swap {
+  animation: trae-swap 3.1s ease-in-out infinite;
+}
+
+@keyframes trae-scan {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: translateX(-0.4px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(1.1px);
+  }
+}
+
+@keyframes trae-swap {
+  0%,
+  50%,
+  100% {
+    transform: rotate(0deg);
+  }
+  75% {
+    transform: rotate(180deg);
+  }
+}
+
+/* the antigravity subtab mark: the whole signed-in session is ONE credential in
+   the windows credential manager, and the language server reads it once per
+   launch -- so the swap IS the switch. the key lifts out of the ring while the
+   ring turns over to the next account. nothing sits still. */
+.ico-antigravity-key,
+.ico-antigravity-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ico-antigravity-key {
+  animation: antigravity-key-lift 2.7s ease-in-out infinite;
+}
+
+.ico-antigravity-ring {
+  animation: antigravity-ring-turn 3.4s ease-in-out infinite;
+}
+
+@keyframes antigravity-key-lift {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: translate(0, 0) rotate(0deg);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(0.9px, -0.9px) rotate(-14deg);
+  }
+  70% {
+    opacity: 0.85;
+    transform: translate(0.3px, -0.3px) rotate(-5deg);
+  }
+}
+
+@keyframes antigravity-ring-turn {
+  0%,
+  50%,
+  100% {
+    transform: rotate(0deg);
+  }
+  75% {
+    transform: rotate(180deg);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   patches tab -- the watchtower over hand-patched vendor binaries.
+   the only question this tab answers is "is my patch still in that file", so
+   the tone of a row is the answer: green carries the bytes, red does not, and
+   grey means we could not look at all (which is never allowed to read as ok).
+   ------------------------------------------------------------------------- */
+.patch-wrap {
+  margin: 14px 16px 20px;
+  overflow: auto;
+  animation: slidein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.patch-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.patch-title {
+  font-size: 13px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.patch-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+/* the tally chip: patched count vs watched count, in one glance */
+.patch-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.patch-chip.is-live {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+
+/* a gone patch gets the pulse: the state nobody wanted to notice */
+.patch-chip.is-gone {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 50%, transparent);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  animation: patch-alarm 1.9s ease-in-out infinite;
+}
+
+.patch-chip.is-partial {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+
+/* blind = no path, no file, or unreadable. deliberately not green and not red:
+   it says we have no evidence, which is its own problem. */
+.patch-chip.is-blind {
+  color: var(--dim);
+  border-color: var(--line-2);
+  border-style: dashed;
+  background: var(--panel-2);
+}
+
+/* absent = the install itself is gone. muted but SOLID, because this one is
+   known: nothing was overwritten, there is just nothing here to watch. */
+.patch-chip.is-absent {
+  color: var(--dim);
+  border-color: var(--line-2);
+  background: transparent;
+}
+
+@keyframes patch-alarm {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--red) 45%, transparent);
+  }
+  55% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+
+/* the byte re-scan: the only button here that costs real i/o, so it looks like
+   an action and not like a refresh */
+.patch-rescan {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.patch-rescan:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.patch-rescan:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.patch-rescan:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.patch-note {
+  margin: 10px 0 12px;
+  font-size: 12.5px;
+  max-width: 78ch;
+  line-height: 1.5;
+}
+
+.patch-note em {
+  font-style: normal;
+  font-family: var(--mono);
+  color: var(--red);
+}
+
+.patch-note code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+
+/* the api could not keep its fingerprints on disk -- say so above the rows
+   rather than letting a stale baseline look like a healthy one */
+.patch-warn {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+  color: color-mix(in srgb, var(--amber) 70%, var(--fg));
+}
+
+.patch-warn strong {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.patch-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+/* one card per patched binary. the left edge is the verdict, so a scan down the
+   column works without reading a single word */
+.patch-card {
+  padding: 11px 13px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-2);
+  border-radius: 8px;
+}
+
+.patch-card.is-live {
+  border-left-color: color-mix(in srgb, var(--green) 65%, transparent);
+}
+
+.patch-card.is-gone {
+  border-left-color: var(--red);
+  background: color-mix(in srgb, var(--red) 5%, var(--panel));
+}
+
+.patch-card.is-partial {
+  border-left-color: color-mix(in srgb, var(--amber) 70%, transparent);
+}
+
+.patch-card.is-blind {
+  border-left-style: dashed;
+  border-left-color: var(--line-2);
+}
+
+/* a removed install is ghosted, not alarmed. it drops out of the colour language
+   entirely -- dotted rail, no fill, see-through -- so it cannot be mistaken for
+   the red that means "a vendor ate a patch", and it comes back to full weight
+   under the pointer because the row still has to be readable. */
+.patch-card.is-absent {
+  border-left-style: dotted;
+  border-left-color: var(--line-2);
+  background: transparent;
+  opacity: 0.58;
+  transition: opacity 170ms ease;
+}
+
+.patch-card.is-absent:hover {
+  opacity: 1;
+}
+
+.patch-card.is-absent .patch-ico {
+  color: color-mix(in srgb, var(--dim) 65%, transparent);
+}
+
+.patch-card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.patch-ico {
+  display: inline-flex;
+  color: var(--dim);
+}
+
+/* the mark inherits the card's verdict, so even the icon says the state */
+.patch-card.is-live .patch-ico {
+  color: var(--green);
+}
+.patch-card.is-gone .patch-ico {
+  color: var(--red);
+}
+.patch-card.is-partial .patch-ico {
+  color: var(--amber);
+}
+
+.patch-app-name {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  letter-spacing: 0.03em;
+}
+
+.patch-what {
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+.patch-detail {
+  margin: 7px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--fg) 82%, var(--dim));
+}
+
+/* the fix has to be copyable, so it is its own block and not prose */
+.patch-fix {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 9px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
+  background: color-mix(in srgb, var(--red) 8%, transparent);
+}
+
+.patch-fix-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--red);
+  white-space: nowrap;
+}
+
+/* the same command, framed as a note: for an app that is not installed there is
+   nothing to put back, only something to run again if it ever comes back. */
+.patch-fix.is-absent {
+  border-color: var(--line);
+  background: transparent;
+}
+
+.patch-fix.is-absent .patch-fix-label {
+  color: var(--dim);
+}
+
+.patch-cmd {
+  flex: 1 1 420px;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--fg);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 7px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* our patches: one row each, the file breakdown folded away under it */
+.patch-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.patch-group {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--panel-2) 55%, transparent);
+}
+
+.patch-group-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.patch-group-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.patch-group-sub {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: var(--dim);
+}
+
+/* the evidence: folded away while green, forced open the moment a check fails */
+.patch-slots {
+  margin-top: 9px;
+}
+
+.patch-summary {
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--dim);
+  padding: 3px 0;
+  list-style: none;
+}
+
+.patch-summary::-webkit-details-marker {
+  display: none;
+}
+
+.patch-summary::before {
+  content: '\25b8';
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--line-2);
+  transition: transform 0.15s ease;
+}
+
+.patch-slots[open] > .patch-summary::before {
+  transform: rotate(90deg);
+}
+
+.patch-slot {
+  margin: 9px 0 0;
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+
+.patch-slot-file {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+/* the env var name, because the path lives in apps/api/.env and a broken row
+  means editing it there */
+.patch-env {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px dashed var(--line-2);
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.patch-path {
+  color: color-mix(in srgb, var(--fg) 78%, var(--dim));
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.patch-size,
+.patch-verify {
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+/* a re-read is the expensive outcome; a reused fingerprint is the normal one */
+.patch-verify {
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.patch-slot-error {
+  margin: 7px 0 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--amber);
+  overflow-wrap: anywhere;
+}
+
+/* the sentinels themselves: needle, what it had to be, what the file said */
+.patch-checks {
+  width: 100%;
+  margin: 8px 0 0;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.patch-checks td {
+  padding: 4px 7px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.patch-checks tr:last-child td {
+  border-bottom: none;
+}
+
+.patch-mark {
+  width: 34px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--green);
+  white-space: nowrap;
+}
+
+.patch-check.is-bad .patch-mark {
+  color: var(--red);
+  animation: patch-bad-nudge 2.4s ease-in-out infinite;
+}
+
+@keyframes patch-bad-nudge {
+  0%,
+  92%,
+  100% {
+    transform: translateX(0);
+  }
+  94% {
+    transform: translateX(-1.5px);
+  }
+  97% {
+    transform: translateX(1.5px);
+  }
+}
+
+.patch-check-label {
+  color: color-mix(in srgb, var(--fg) 85%, var(--dim));
+  white-space: nowrap;
+}
+
+.patch-check-needle {
+  color: var(--accent);
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.patch-check-expect {
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.patch-check-found {
+  color: color-mix(in srgb, var(--fg) 85%, var(--dim));
+  white-space: nowrap;
+}
+
+.patch-check.is-bad .patch-check-found {
+  color: var(--red);
+}
+
+/* electron's fuse wire, spelled out bit by bit -- the one place where the
+   number itself is the evidence, so it is not hidden behind a label */
+.patch-fuse {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.patch-fuse-label {
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 10px;
+  color: var(--dim);
+  margin-right: 2px;
+}
+
+.patch-fuse-bit {
+  position: relative;
+  width: 16px;
+  height: 18px;
+  line-height: 18px;
+  text-align: center;
+  border-radius: 3px;
+  border: 1px solid var(--line-2);
+  background: var(--panel);
+  color: var(--dim);
+}
+
+.patch-fuse-bit:first-of-type {
+  color: color-mix(in srgb, var(--fg) 80%, var(--dim));
+}
+
+/* the fuse this machine was patched against is the only bit worth naming */
+.patch-fuse-bit.is-marked {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 55%, transparent);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+  animation: patch-fuse-glow 2.8s ease-in-out infinite;
+}
+
+.patch-fuse-bit.is-marked > .patch-fuse-name {
+  display: block;
+  position: absolute;
+  left: 50%;
+  bottom: -17px;
+  transform: translateX(-50%);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--green);
+  white-space: nowrap;
+}
+
+/* every other bit is a number, not a name -- naming all eight would be noise */
+.patch-fuse-name {
+  display: none;
+}
+
+@keyframes patch-fuse-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 18%, transparent);
+  }
+}
+
+/* a marked bit needs the label under it, so give the row room for it */
+.patch-fuse {
+  padding-bottom: 18px;
+}
+
+.patch-history-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 20px 0 8px;
+}
+
+.patch-history-title {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.patch-history-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+.patch-table {
+  width: auto;
+  min-width: 520px;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.patch-table th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  padding: 7px 10px;
+  font-weight: 500;
+  color: var(--dim);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.patch-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+/* a verdict move is the event that matters; a file move is only the proof */
+.patch-row.is-verdict td {
+  background: color-mix(in srgb, var(--red) 7%, transparent);
+}
+
+.patch-row.is-file td {
+  color: color-mix(in srgb, var(--fg) 80%, var(--dim));
+}
+
+.patch-row:hover td {
+  background: var(--btn-hover);
+}
+
+.patch-when,
+.patch-app {
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.patch-app {
+  color: color-mix(in srgb, var(--fg) 80%, var(--dim));
+}
+
+.patch-event-kind {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.patch-row.is-verdict .patch-event-kind {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 45%, transparent);
+}
+
+/* narrow windows: the checks table is the only thing worth re-flowing, because
+   a truncated needle is a needle that proves nothing */
+@media (max-width: 900px) {
+  .patch-check-needle {
+    max-width: 160px;
+  }
+
+  .patch-cmd {
+    flex-basis: 100%;
+  }
+
+  .patch-table {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   agents.md tab -- the watcher over every copy of your own rules.
+   the tone of a row is the answer: green means the file on disk still equals
+   the source, red means a harness is running yesterday's rules, dashed grey
+   means we could not look, and a dotted grey rail means the harness is simply
+   not installed here.
+   ------------------------------------------------------------------------- */
+.sync-wrap {
+  margin: 14px 16px 20px;
+  overflow: auto;
+  animation: slidein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.sync-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sync-title {
+  font-size: 13px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+/* the tally chip: copies that match the source, against the ones watched */
+.sync-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.sync-chip.is-live {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+
+/* a stale copy gets the pulse: the harness is running rules you never wrote */
+.sync-chip.is-gone {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 50%, transparent);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  animation: patch-alarm 1.9s ease-in-out infinite;
+}
+
+/* blind = nothing checked it yet. deliberately not green and not red: it says
+   we have no evidence, which is its own problem. */
+.sync-chip.is-blind {
+  color: var(--dim);
+  border-color: var(--line-2);
+  border-style: dashed;
+  background: var(--panel-2);
+}
+
+/* absent = the harness is not installed here. known, not alarming. */
+.sync-chip.is-absent {
+  color: var(--dim);
+  border-color: var(--line-2);
+  background: transparent;
+}
+
+/* waiting = the app writes that file itself and it does not exist yet. neither
+   healthy nor broken: it is simply not here to be copied yet. */
+.sync-chip.is-waiting {
+  color: color-mix(in srgb, var(--accent) 72%, var(--fg));
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+/* "sync now" runs the real watcher, so it looks like an action, not a refresh */
+.sync-run {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.sync-run:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.sync-run:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.sync-run:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* the filter is a toggle, so it reads as pressed rather than as a link */
+.sync-filter {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.sync-filter:hover {
+  color: var(--fg);
+  border-color: var(--line);
+}
+
+.sync-filter[aria-pressed='true'] {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+}
+
+.sync-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 12px 0 8px;
+  font-size: 11.5px;
+}
+
+.sync-note {
+  margin: 10px 0 12px;
+  font-size: 12.5px;
+  max-width: 78ch;
+  line-height: 1.5;
+}
+
+.sync-note em {
+  font-style: normal;
+  font-family: var(--mono);
+  color: var(--red);
+}
+
+.sync-note.is-bad {
+  color: var(--red);
+}
+
+/* the source and the watcher get their own lines: what "in sync" is measured
+   against, and whether anything is keeping it that way */
+.sync-source {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+  padding: 8px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.sync-source-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.sync-source-path {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg);
+}
+
+.sync-source-path.is-bad {
+  color: var(--red);
+}
+
+.sync-source-meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.sync-source-meta.is-bad {
+  color: var(--red);
+}
+
+/* no watcher report means the two network targets have no verdict -- say so
+   rather than letting them read as checked */
+.sync-warn {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+  color: color-mix(in srgb, var(--amber) 70%, var(--fg));
+}
+
+.sync-warn strong {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sync-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+/* one card per target. the left edge is the verdict, so a scan down the column
+   works without reading a single word */
+.sync-card {
+  padding: 11px 13px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-2);
+  border-radius: 8px;
+}
+
+.sync-card.is-live {
+  border-left-color: color-mix(in srgb, var(--green) 65%, transparent);
+}
+
+.sync-card.is-gone {
+  border-left-color: var(--red);
+  background: color-mix(in srgb, var(--red) 5%, var(--panel));
+}
+
+.sync-card.is-blind {
+  border-left-style: dashed;
+  border-left-color: var(--line-2);
+}
+
+/* waiting: the app has not written its own file yet. quiet, no alarm. */
+.sync-card.is-waiting {
+  border-left-style: dotted;
+  border-left-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* a harness that is not installed is ghosted, not alarmed -- dotted rail, no
+   fill, see-through, so it cannot be mistaken for a red copy */
+.sync-card.is-absent {
+  border-left-style: dotted;
+  border-left-color: var(--line-2);
+  background: transparent;
+  opacity: 0.58;
+  transition: opacity 170ms ease;
+}
+
+.sync-card.is-absent:hover {
+  opacity: 1;
+}
+
+.sync-card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.sync-app-name {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  letter-spacing: 0.03em;
+}
+
+.sync-kind {
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+.sync-size,
+.sync-when {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.sync-detail {
+  margin: 7px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--fg) 82%, var(--dim));
+}
+
+.sync-path {
+  margin: 5px 0 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+
+/* the fix has to be copyable, so it is its own block and not prose */
+.sync-fix {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 9px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
+  background: color-mix(in srgb, var(--red) 8%, transparent);
+}
+
+.sync-fix-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--red) 70%, var(--fg));
+}
+
+/* a fix for a target nobody could check is not an alarm: same shape, muted */
+.sync-fix.is-blind {
+  border-color: var(--line-2);
+  background: var(--panel-2);
+}
+
+.sync-fix.is-blind .sync-fix-label {
+  color: var(--dim);
+}
+
+.sync-cmd {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+/* copy the fix command instead of selecting it by hand */
+.sync-copy {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.sync-copy:hover {
+  color: var(--fg);
+  border-color: var(--line);
+}
+
+.sync-copy.is-bad {
+  color: color-mix(in srgb, var(--red) 70%, var(--fg));
+  border-color: color-mix(in srgb, var(--red) 40%, transparent);
+}
+
+/* the retry: one click re-runs the watcher and the row is judged again */
+.sync-card-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-retry-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-retry {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  color: var(--amber);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.sync-retry:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--amber) 22%, transparent);
+}
+
+.sync-retry:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.sync-retry:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.sync-retry-note {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--dim);
+  max-width: 460px;
+  overflow-wrap: anywhere;
+}
+
+.sync-retry-note.is-bad {
+  color: color-mix(in srgb, var(--red) 70%, var(--fg));
+}
+
+/* the one target written through a browser tab says so before it opens one */
+.sync-retry-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sync-retry-ask-text {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.sync-retry-go {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--amber) 55%, transparent);
+  background: color-mix(in srgb, var(--amber) 16%, transparent);
+  color: var(--amber);
+  cursor: pointer;
+}
+
+.sync-retry-go:hover {
+  background: color-mix(in srgb, var(--amber) 26%, transparent);
+}
+
+.sync-retry-cancel {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.sync-retry-cancel:hover {
+  color: var(--fg);
+  border-color: var(--line);
+}
+
+/* cursor icon: 3D isometric facets with subtle floating and pulsating spark */
+.ico-cursor {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  overflow: visible;
+}
+
+.ico-cursor-top {
+  fill: color-mix(in srgb, var(--accent) 32%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cursor-face-breathe 2.8s ease-in-out infinite;
+}
+
+.ico-cursor-left {
+  fill: color-mix(in srgb, var(--accent) 20%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cursor-face-breathe 2.8s ease-in-out infinite 0.35s;
+}
+
+.ico-cursor-right {
+  fill: color-mix(in srgb, var(--accent) 12%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cursor-face-breathe 2.8s ease-in-out infinite 0.7s;
+}
+
+.ico-cursor-core {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dotpulse 2s ease-in-out infinite;
+}
+
+.ico-cursor-spark {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cursor-spark-float 2.8s ease-in-out infinite;
+}
+
+@keyframes cursor-face-breathe {
+  0%, 100% {
+    opacity: 0.85;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-0.8px);
+  }
+}
+
+@keyframes cursor-spark-float {
+  0%, 100% {
+    transform: scale(0.9) translateY(0);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.3) translateY(-1.2px);
+    opacity: 1;
+  }
+}
+
+/* group card for an app holding multiple sync targets (e.g. Cursor rules + in-app db) */
+.sync-group-card {
+  padding: 12px 14px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-2);
+  border-radius: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sync-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.sync-group-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-group-title {
+  font-family: var(--mono);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--fg);
+}
+
+.sync-group-tag {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+
+.sync-group-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sync-group-pill {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--dim);
+}
+
+.sync-group-pill.is-live {
+  border-color: color-mix(in srgb, var(--green) 35%, transparent);
+  color: color-mix(in srgb, var(--green) 85%, var(--fg));
+  background: color-mix(in srgb, var(--green) 8%, transparent);
+}
+
+.sync-group-pill.is-gone {
+  border-color: color-mix(in srgb, var(--red) 35%, transparent);
+  color: color-mix(in srgb, var(--red) 85%, var(--fg));
+  background: color-mix(in srgb, var(--red) 8%, transparent);
+}
+
+.sync-group-pill.is-waiting {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: color-mix(in srgb, var(--accent) 85%, var(--fg));
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.sync-group-pill.is-absent {
+  border-style: dotted;
+  border-color: var(--line-2);
+  color: var(--dim);
+  opacity: 0.75;
+}
+
+.sync-group-card.is-absent {
+  border-left-style: dotted;
+  border-left-color: var(--line-2);
+  background: transparent;
+  opacity: 0.58;
+  transition: opacity 170ms ease;
+}
+
+.sync-group-card.is-absent:hover {
+  opacity: 1;
+}
+
+/* kiro icon */
+.ico-kiro {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.ico-kiro-needle {
+  fill: color-mix(in srgb, var(--accent) 35%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: kiro-needle-turn 3.2s ease-in-out infinite;
+}
+.ico-kiro-center {
+  fill: var(--accent);
+  animation: dotpulse 2s ease-in-out infinite;
+}
+@keyframes kiro-needle-turn {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(18deg); }
+}
+
+/* qoder icon */
+.ico-qoder {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.ico-qoder-tail {
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  animation: qoder-tail-pulse 2.2s ease-in-out infinite;
+}
+.ico-qoder-core {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dotpulse 1.8s ease-in-out infinite;
+}
+@keyframes qoder-tail-pulse {
+  0%, 100% { opacity: 0.7; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+/* zcode icon */
+.ico-zcode {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.ico-zcode-z {
+  stroke: color-mix(in srgb, var(--accent) 85%, var(--fg));
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: zcode-glow 2.4s ease-in-out infinite;
+}
+@keyframes zcode-glow {
+  0%, 100% { opacity: 0.8; }
+  50% { opacity: 1; filter: drop-shadow(0 0 2px var(--accent)); }
+}
+
+/* freebuff icon */
+.ico-freebuff {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.ico-freebuff .ico-body {
+  animation: usage-breathe 2.8s ease-in-out infinite;
+}
+
+.sync-subtargets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sync-subtarget-item {
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-left: 2.5px solid var(--line-2);
+  border-radius: 7px;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.sync-subtarget-item:hover {
+  background: color-mix(in srgb, var(--panel-2) 80%, var(--panel));
+}
+
+.sync-subtarget-item.is-live {
+  border-left-color: color-mix(in srgb, var(--green) 65%, transparent);
+}
+
+.sync-subtarget-item.is-gone {
+  border-left-color: var(--red);
+  background: color-mix(in srgb, var(--red) 5%, var(--panel-2));
+}
+
+.sync-subtarget-item.is-blind {
+  border-left-style: dashed;
+  border-left-color: var(--line-2);
+}
+
+.sync-subtarget-item.is-waiting {
+  border-left-style: dotted;
+  border-left-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.sync-subtarget-item.is-absent {
+  border-left-style: dotted;
+  border-left-color: var(--line-2);
+  opacity: 0.6;
+}
+
+.sync-subtarget-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sync-subtarget-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+/* the icon of the agents.md tab: the source sheet, the copies it fans out to,
+   and a pulse travelling between them. the copies keep moving because "the
+   copies are equal" is the only thing this tab claims. */
+.ico-agents-copy {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: agents-fan 2.8s ease-in-out infinite;
+}
+
+.ico-agents-sheet {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.ico-agents-pulse {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: agents-pulse 2.8s ease-in-out infinite;
+}
+
+@keyframes agents-fan {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(1.8px);
+  }
+}
+
+@keyframes agents-pulse {
+  0% {
+    transform: translateX(-3px);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translateX(3px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-3px);
+    opacity: 0.3;
+  }
+}
+
+@media (max-width: 900px) {
+  .sync-cmd {
+    flex-basis: 100%;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   github tab -- one panel per project that lives in a github repo.
+   the tone of a row is the answer: green means the check passed, red means it
+   failed, amber means the project healed from it, and the source line above
+   the rows says whether a row came from a live probe or the project's own
+   watchdog.
+   ------------------------------------------------------------------------- */
+.gh-wrap {
+  margin: 14px 16px 20px;
+  overflow: auto;
+  animation: slidein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.gh-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gh-title {
+  font-size: 13px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.gh-repo {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+.gh-when {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.gh-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.gh-chip.is-live {
+  color: var(--green);
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+
+.gh-chip.is-gone {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 50%, transparent);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  animation: patch-alarm 1.9s ease-in-out infinite;
+}
+
+/* healed: the project failed and recovered on its own. amber, not red. */
+.gh-chip.is-warn {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+
+/* the source of a row: which endpoint answered, and when. */
+.gh-source {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+  padding: 8px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.gh-source-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.gh-source-path {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg);
+}
+
+.gh-source-path.is-bad {
+  color: var(--red);
+}
+
+.gh-source-meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.gh-list {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+.gh-check {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-2);
+  background: var(--panel);
+}
+
+.gh-check.is-ok {
+  border-left-color: color-mix(in srgb, var(--green) 60%, transparent);
+}
+
+.gh-check.is-bad {
+  border-left-color: var(--red);
+  background: color-mix(in srgb, var(--red) 5%, var(--panel));
+}
+
+.gh-check.is-warn {
+  border-left-color: color-mix(in srgb, var(--amber) 70%, transparent);
+}
+
+.gh-mark {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+  min-width: 42px;
+}
+
+.gh-check.is-ok .gh-mark {
+  color: var(--green);
+}
+
+.gh-check.is-bad .gh-mark {
+  color: var(--red);
+}
+
+.gh-check.is-warn .gh-mark {
+  color: var(--amber);
+}
+
+.gh-check-label {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.gh-check-detail {
+  font-size: 12.5px;
+  color: color-mix(in srgb, var(--fg) 82%, var(--dim));
+}
+
+.gh-note {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  max-width: 78ch;
+  line-height: 1.5;
+}
+
+/* the github tab's artwork: a git graph with a pulse travelling the branch */
+.ico-gh-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ico-gh-node {
+  fill: currentColor;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: breathe 2.4s ease-in-out infinite;
+}
+
+.ico-project-box {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.ico-gh-pulse {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gh-travel 2.8s ease-in-out infinite;
+}
+
+@keyframes gh-travel {
+  0% {
+    transform: translateX(-3.4px);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translateX(3.4px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(-3.4px);
+    opacity: 0.3;
+  }
+}
+
+/* ============================================================================
+   bird's-eye view tab & unified command center
+   ============================================================================ */
+
+/* icons with motion */
+.ico-birdseye-outline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  opacity: 0.85;
+}
+
+.ico-birdseye-iris {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  transform-origin: 12px 12px;
+  animation: birdseye-iris-pulse 3s ease-in-out infinite;
+}
+
+.ico-birdseye-pupil {
+  fill: var(--accent);
+  transform-origin: 12px 12px;
+  animation: birdseye-pupil-scan 2.6s ease-in-out infinite;
+}
+
+.ico-birdseye-scan {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  opacity: 0.4;
+  animation: birdseye-scan-pulse 2s ease-in-out infinite alternate;
+}
+
+@keyframes birdseye-pupil-scan {
+  0%, 100% {
+    transform: translateX(-1.8px);
+  }
+  50% {
+    transform: translateX(1.8px);
+  }
+}
+
+@keyframes birdseye-iris-pulse {
+  0%, 100% {
+    transform: scale(0.96);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes birdseye-scan-pulse {
+  0% {
+    opacity: 0.2;
+  }
+  100% {
+    opacity: 0.9;
+  }
+}
+
+.ico-flame {
+  transform-origin: center bottom;
+  animation: flame-flicker 2.4s ease-in-out infinite;
+}
+
+.ico-flame-outer {
+  fill: #f97316;
+}
+
+.ico-flame-inner {
+  fill: #facc15;
+}
+
+@keyframes flame-flicker {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  25% {
+    transform: scale(1.06, 0.96) rotate(-2deg);
+  }
+  75% {
+    transform: scale(0.96, 1.05) rotate(2deg);
+  }
+}
+
+.ico-points-sparkle {
+  transform-origin: center;
+  animation: sparkle-twinkle 3s ease-in-out infinite;
+}
+
+.ico-points-sparkle .ico-spark-core {
+  fill: var(--accent);
+}
+
+@keyframes sparkle-twinkle {
+  0%, 100% {
+    transform: scale(0.92) rotate(0deg);
+  }
+  50% {
+    transform: scale(1.08) rotate(8deg);
+  }
+}
+
+.ico-check-pulse .ico-ring {
+  fill: none;
+  stroke: var(--good);
+  stroke-width: 1.6;
+  animation: check-ring-breathe 2.5s ease-in-out infinite;
+}
+
+.ico-check-pulse .ico-stroke {
+  fill: none;
+  stroke: var(--good);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@keyframes check-ring-breathe {
+  0%, 100% {
+    opacity: 0.6;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+}
+
+/* birdseye container */
+.birdseye-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 14px 16px 20px;
+  overflow: auto;
+  animation: slidein 0.24s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+.birdseye-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.birdseye-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.birdseye-icon-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+  color: var(--accent);
+}
+
+.birdseye-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.birdseye-subtitle {
+  margin: 0.15rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.birdseye-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.btn-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-refresh:hover:not(:disabled) {
+  background: var(--surface-sunken);
+  border-color: var(--text-dim);
+}
+
+.btn-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* alert banner */
+.birdseye-alert-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0.95rem;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: var(--bad);
+  font-size: 0.84rem;
+}
+
+.birdseye-alert-title {
+  font-weight: 600;
+}
+
+.birdseye-alert-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.birdseye-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.76rem;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.birdseye-tag.is-down {
+  background: rgba(239, 68, 68, 0.2);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: var(--bad);
+}
+
+.birdseye-tag:hover {
+  filter: brightness(1.15);
+}
+
+/* cards */
+.birdseye-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.birdseye-card-hero {
+  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-sunken) 100%);
+  border-color: var(--line);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+}
+
+.birdseye-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.birdseye-card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.birdseye-hero-ico {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: rgba(249, 115, 22, 0.12);
+  border: 1px solid rgba(249, 115, 22, 0.3);
+}
+
+.birdseye-card-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.birdseye-card-sub {
+  margin: 0.15rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+/* hero stat pills */
+.birdseye-stat-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.birdseye-stat-pill {
+  display: flex;
+  flex-direction: column;
+  padding: 0.35rem 0.65rem;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  min-width: 85px;
+}
+
+.birdseye-stat-pill .stat-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+
+.birdseye-stat-pill .stat-val {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+  margin-top: 0.1rem;
+}
+
+.birdseye-stat-pill .stat-val.is-highlight {
+  color: #f97316;
+}
+
+.birdseye-stat-pill .stat-val.is-gold {
+  color: #eab308;
+}
+
+.birdseye-stat-pill .stat-val.is-muted {
+  color: var(--text-dim);
+}
+
+.birdseye-stat-pill .stat-acc {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--text-dim);
+  margin-top: 0.15rem;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.birdseye-stat-pill.is-interactive {
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.birdseye-stat-pill.is-interactive:hover {
+  border-color: var(--accent, #3b82f6);
+  background: var(--surface-hover, rgba(255, 255, 255, 0.04));
+}
+
+/* claim controls & progress */
+.birdseye-claim-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 0.9rem;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.birdseye-claim-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.btn-claim-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.6rem 1.25rem;
+  border-radius: 7px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  background: var(--surface-sunken);
+  color: var(--text-dim);
+}
+
+.btn-claim-all.is-ready {
+  background: linear-gradient(135deg, #ea580c 0%, #c2410c 100%);
+  color: #ffffff;
+  border-color: #9a3412;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.35);
+}
+
+.btn-claim-all.is-ready:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(234, 88, 12, 0.45);
+  filter: brightness(1.05);
+}
+
+.btn-claim-all.is-running {
+  background: var(--surface-sunken);
+  color: var(--text);
+  border-color: var(--line);
+  cursor: wait;
+}
+
+.btn-claim-all:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-abort-claim {
+  padding: 0.55rem 0.95rem;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.08);
+  color: var(--bad);
+  font-size: 0.82rem;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-abort-claim:hover {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.birdseye-safe-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  margin-left: auto;
+}
+
+.birdseye-safe-badge .safe-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--good);
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.5);
+}
+
+/* progress bar */
+.birdseye-progress-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-top: 0.25rem;
+}
+
+.birdseye-progress-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+}
+
+.birdseye-progress-status .active-email {
+  color: var(--accent);
+}
+
+.birdseye-progress-pct {
+  font-weight: 700;
+  font-family: var(--font-mono, monospace);
+  color: var(--text);
+}
+
+.birdseye-progress-track {
+  width: 100%;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  position: relative;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.birdseye-progress-fill {
+  height: 100%;
+  background-color: #ea580c;
+  background-image: linear-gradient(90deg, #ea580c 0%, #f97316 100%);
+  border-radius: 5px;
+  box-shadow: 0 1px 4px rgba(234, 88, 12, 0.4);
+  transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.birdseye-progress-fill.is-animated {
+  background-color: #ea580c;
+  background-image:
+    linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.3) 25%,
+      transparent 25%,
+      transparent 50%,
+      rgba(255, 255, 255, 0.3) 50%,
+      rgba(255, 255, 255, 0.3) 75%,
+      transparent 75%,
+      transparent
+    ),
+    linear-gradient(90deg, #ea580c 0%, #f97316 100%);
+  background-size: 20px 20px, 100% 100%;
+  animation: birdseye-progress-stripes 1s linear infinite;
+}
+
+@keyframes birdseye-progress-stripes {
+  0% {
+    background-position: 0 0, 0 0;
+  }
+  100% {
+    background-position: 20px 0, 0 0;
+  }
+}
+
+.birdseye-progress-tally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  font-size: 0.78rem;
+  margin-top: 0.2rem;
+}
+
+.tally-item.is-good {
+  color: var(--good);
+}
+
+.tally-item.is-dim {
+  color: var(--text-dim);
+}
+
+.tally-item.is-bad {
+  color: var(--bad);
+}
+
+/* activity log */
+.birdseye-log-container {
+  margin-top: 0.4rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+}
+
+.birdseye-log-title {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  margin-bottom: 0.35rem;
+}
+
+.birdseye-log-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 140px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.birdseye-log-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  padding: 0.2rem 0.4rem;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+}
+
+.birdseye-log-item.is-claimed {
+  border-left: 2px solid var(--good);
+}
+
+.birdseye-log-item.is-already-claimed {
+  border-left: 2px solid var(--text-dim);
+}
+
+.birdseye-log-item.is-failed {
+  border-left: 2px solid var(--bad);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.birdseye-log-item .log-time {
+  font-family: var(--font-mono, monospace);
+  color: var(--text-dim);
+  font-size: 0.72rem;
+}
+
+.birdseye-log-item .log-email {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.birdseye-log-item .log-msg {
+  color: var(--text-dim);
+  margin-left: auto;
+}
+
+/* compact accounts grid */
+.birdseye-minimax-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.55rem;
+  margin-top: 0.35rem;
+}
+
+.birdseye-acc-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem 0.65rem;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 0.78rem;
+  transition: border-color 0.15s ease;
+}
+
+.birdseye-acc-chip.is-claimable {
+  border-color: rgba(249, 115, 22, 0.45);
+  background: rgba(249, 115, 22, 0.04);
+}
+
+.birdseye-acc-chip.is-claimed {
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+.birdseye-acc-chip .acc-info {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-width: 65%;
+}
+
+.birdseye-acc-chip .acc-email {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.birdseye-acc-chip .acc-meta {
+  display: flex;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  margin-top: 0.1rem;
+}
+
+.birdseye-acc-chip .acc-pts {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.birdseye-acc-chip .acc-pts.is-bad,
+.birdseye-stat-pill .stat-acc.is-bad {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+/* no offer today is a normal state, not a warning: it says itself in muted ink
+ * so the eye does not look for a fault that is not there. */
+.birdseye-acc-chip .acc-pts.is-dim {
+  color: var(--dim);
+  font-weight: 500;
+}
+
+.birdseye-acc-chip .badge-claimable {
+  display: inline-block;
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: rgba(249, 115, 22, 0.16);
+  color: #ea580c;
+  border: 1px solid rgba(249, 115, 22, 0.35);
+}
+
+.birdseye-acc-chip .badge-claimed {
+  display: inline-block;
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  background: rgba(34, 197, 94, 0.12);
+  color: var(--good);
+}
+
+.birdseye-acc-chip .badge-dim {
+  font-size: 0.7rem;
+  color: var(--text-dim);
+}
+
+.birdseye-error-box {
+  padding: 0.65rem 0.85rem;
+  border-radius: 6px;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: var(--bad);
+  font-size: 0.82rem;
+}
+
+/* vitals grid */
+.birdseye-grid-vitals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
+.btn-jump {
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+  color: var(--text-dim);
+  font-size: 0.74rem;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-jump:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.birdseye-vitals-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+}
+
+.vitals-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.vitals-k {
+  color: var(--text-dim);
+}
+
+.vitals-v {
+  font-weight: 500;
+}
+
+.vitals-v-badge {
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.vitals-v-badge.is-up {
+  background: rgba(34, 197, 94, 0.14);
+  color: var(--good);
+}
+
+.vitals-v-badge.is-warn {
+  background: rgba(234, 179, 8, 0.14);
+  color: #ca8a04;
+}
+
+.vitals-badge-overall {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--good);
+}
+
+.vitals-chips-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.vital-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--line);
+  font-size: 0.72rem;
+  font-family: inherit;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.vital-chip .chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--good);
+}
+
+.vital-chip.is-down .chip-dot {
+  background: var(--bad);
+}
+
+.vital-chip:hover {
+  border-color: var(--accent);
+}
+
+.birdseye-vitals-err {
+  color: var(--bad);
+  font-size: 0.8rem;
+}
+
+/* ============================================================================
+   global modern UI & UX polish (all tabs, tables, cards, icons)
+   ============================================================================ */
+
+/* vault icon animations */
+.ico-vault-dial {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 3;
+  transform-origin: 12px 12px;
+  animation: spin 8s linear infinite;
+}
+
+.ico-vault-spokes {
+  transform-origin: 12px 12px;
+  animation: spin-counter 6s ease-in-out infinite;
+}
+
+.ico-vault-center {
+  fill: var(--accent);
+  animation: breathe 2s ease-in-out infinite;
+}
+
+.ico-vault-bolt {
+  fill: currentColor;
+  opacity: 0.6;
+  animation: bolt-pulse 3s ease-in-out infinite;
+}
+
+@keyframes spin-counter {
+  0% { transform: rotate(0deg); }
+  50% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes bolt-pulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 0.9; }
+}
+
+/* brand icon radar */
+.ico-brand-ring {
+  stroke: var(--accent);
+  opacity: 0.4;
+  animation: spin 10s linear infinite;
+}
+
+.ico-brand-middle {
+  stroke-width: 1.4;
+  stroke-dasharray: 4 4;
+  transform-origin: 12px 12px;
+  animation: spin-counter 8s linear infinite;
+}
+
+.ico-brand-core {
+  fill: var(--accent);
+  animation: breathe 2s ease-in-out infinite;
+}
+
+.ico-brand-orb {
+  fill: var(--good);
+  transform-origin: 12px 12px;
+  animation: spin 4s linear infinite;
+}
+
+/* generic 3d hex */
+.ico-hex {
+  stroke-width: 1.5;
+  animation: hex-float 3s ease-in-out infinite;
+}
+
+.ico-hex-inner {
+  stroke-width: 1.2;
+  opacity: 0.7;
+}
+
+@keyframes hex-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.5px); }
+}
+
+/* alert notice icon */
+.ico-alert-tri {
+  width: 22px;
+  height: 22px;
+}
+
+.ico-alert-border {
+  fill: rgba(239, 68, 68, 0.15);
+  stroke: var(--bad);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  animation: check-ring-breathe 2.4s ease-in-out infinite;
+}
+
+.ico-alert-bar {
+  stroke: var(--bad);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.ico-alert-dot {
+  fill: var(--bad);
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+
+/* databases icons motion */
+.ico-databases {
+  animation: db-float 3.5s ease-in-out infinite;
+}
+
+.ico-db-cap,
+.ico-db-tier {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.ico-db-led {
+  fill: var(--good);
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+@keyframes db-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.2px); }
+}
+
+/* supabase bolt */
+.ico-supabase-bolt {
+  fill: rgba(62, 207, 142, 0.2);
+  stroke: #3ecf8e;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  animation: bolt-glow 2.2s ease-in-out infinite;
+}
+
+.ico-supabase-spark {
+  fill: #3ecf8e;
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+
+@keyframes bolt-glow {
+  0%, 100% {
+    filter: drop-shadow(0 0 1px rgba(62, 207, 142, 0.4));
+    opacity: 0.85;
+  }
+  50% {
+    filter: drop-shadow(0 0 4px rgba(62, 207, 142, 0.9));
+    opacity: 1;
+  }
+}
+
+/* neon tube */
+.ico-neon-tube {
+  fill: rgba(0, 230, 153, 0.15);
+  stroke: #00e699;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-dasharray: 6 3;
+  animation: neon-tube-pulse 2.8s linear infinite;
+}
+
+.ico-neon-core {
+  fill: #00e699;
+  animation: breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes neon-tube-pulse {
+  0% {
+    stroke-dashoffset: 0;
+    filter: drop-shadow(0 0 1px rgba(0, 230, 153, 0.3));
+  }
+  50% {
+    filter: drop-shadow(0 0 5px rgba(0, 230, 153, 0.8));
+  }
+  100% {
+    stroke-dashoffset: 18;
+    filter: drop-shadow(0 0 1px rgba(0, 230, 153, 0.3));
+  }
+}
+
+/* deployments composite icon */
+.ico-deployments {
+  animation: deploy-float 3s ease-in-out infinite;
+}
+
+.ico-cloud-body {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.ico-rocket-arrow {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  animation: deploy-arrow-pulse 1.8s ease-in-out infinite;
+}
+
+.ico-deploy-pulse {
+  fill: var(--accent);
+  animation: pulse-dot 1.5s ease-in-out infinite;
+}
+
+@keyframes deploy-float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes deploy-arrow-pulse {
+  0%, 100% {
+    transform: translateY(0);
+    opacity: 0.7;
+  }
+  50% {
+    transform: translateY(-2.5px);
+    opacity: 1;
+  }
+}
+
+/* vercel icon */
+.ico-vercel {
+  animation: vercel-float 3.2s ease-in-out infinite;
+}
+
+.ico-vercel-triangle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.ico-vercel-inner {
+  fill: rgba(255, 255, 255, 0.12);
+  animation: vercel-inner-shimmer 2.4s ease-in-out infinite;
+}
+
+.ico-vercel-spark {
+  fill: currentColor;
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
+
+@keyframes vercel-float {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-1.5px) scale(1.04);
+  }
+}
+
+@keyframes vercel-inner-shimmer {
+  0%, 100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* render icon */
+.ico-render {
+  animation: render-wobble 3.6s ease-in-out infinite;
+}
+
+.ico-render-shape {
+  fill: rgba(70, 227, 183, 0.15);
+  stroke: #46e3b7;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.ico-render-leg {
+  stroke: #46e3b7;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.ico-render-node {
+  fill: #46e3b7;
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+@keyframes render-wobble {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-3deg);
+  }
+  75% {
+    transform: rotate(3deg);
+  }
+}
+
+/* ---- free-pi sessions -------------------------------------------------------
+   a dense list, not cards: this is a picker. one row per session, columns lined
+   up across rows so the eye can run down "name" without re-anchoring every time,
+   and the whole row is short enough that a dozen sessions fit a screen without
+   scrolling. the grip is the only draggable affordance (dragging the row body
+   would fight text selection and the buttons inside it). */
+
+.sessions-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 2px 20px;
+}
+
+.sessions-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sessions-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.sessions-chip.is-live {
+  color: var(--good);
+  border-color: color-mix(in srgb, var(--good) 45%, transparent);
+  background: color-mix(in srgb, var(--good) 10%, transparent);
+}
+
+.sessions-chip.is-gone {
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+}
+
+.sessions-search {
+  width: 220px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  color: var(--fg);
+}
+
+.sessions-search::placeholder {
+  color: var(--dim);
+}
+
+.sessions-search:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 2px var(--accent-muted);
+}
+
+.sessions-seg {
+  display: inline-flex;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.sessions-seg-btn {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  padding: 5px 9px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--line-2);
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.sessions-seg-btn:last-child {
+  border-right: none;
+}
+
+.sessions-seg-btn:hover {
+  background: var(--btn-hover);
+  color: var(--fg);
+}
+
+.sessions-seg-btn.is-on {
+  background: var(--chip-active);
+  color: var(--accent);
+}
+
+.sessions-reset {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.sessions-reset:hover:not(:disabled) {
+  background: var(--btn-hover);
+  color: var(--fg);
+}
+
+.sessions-reset:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sessions-result {
+  margin: 0;
+  font-size: 11.5px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--good) 35%, transparent);
+  background: color-mix(in srgb, var(--good) 8%, transparent);
+  color: var(--fg);
+}
+
+.sessions-result.is-bad {
+  border-color: color-mix(in srgb, var(--bad) 40%, transparent);
+  background: var(--notice-bg);
+  color: var(--notice-fg);
+}
+
+.sessions-empty {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.sessions-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--panel);
+}
+
+/* the shared column template. every row and the header use it, which is what
+   keeps the columns aligned without a table element. */
+.sessions-row {
+  display: grid;
+  grid-template-columns:
+    18px minmax(110px, 1.1fr) minmax(0, 2.4fr) minmax(90px, 1fr)
+    minmax(70px, 0.7fr) 48px 40px 118px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  min-height: 30px;
+}
+
+.sessions-row:last-child {
+  border-bottom: none;
+}
+
+.sessions-row-head {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--dim);
+  background: var(--surface-sunken);
+  min-height: 0;
+  padding: 4px 10px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.sessions-list > .sessions-row:not(.sessions-row-head):hover {
+  background: var(--panel-2);
+}
+
+.sessions-row.is-dragging {
+  opacity: 0.4;
+}
+
+.sessions-row.is-over {
+  box-shadow: inset 0 2px 0 0 var(--accent);
+}
+
+.sessions-row.is-broken {
+  border-left: 2px solid var(--bad);
+}
+
+.sessions-grip {
+  color: var(--line-2);
+  cursor: grab;
+  letter-spacing: -2px;
+  font-size: 11px;
+  user-select: none;
+  text-align: center;
+}
+
+.sessions-row:hover .sessions-grip {
+  color: var(--dim);
+}
+
+.sessions-grip:active {
+  cursor: grabbing;
+}
+
+.sessions-name {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sessions-unnamed {
+  color: var(--dim);
+  font-weight: 400;
+  font-style: italic;
+}
+
+.sessions-quote {
+  color: var(--dim);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sessions-folder {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--fg);
+  opacity: 0.72;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sessions-model {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--accent);
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sessions-size,
+.sessions-when {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+/* right-aligned numeric columns read as a block instead of a ragged edge */
+.sessions-r {
+  text-align: right;
+}
+
+.sessions-dim {
+  color: var(--dim);
+  opacity: 0.6;
+}
+
+.sessions-actions {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.sessions-resume {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  padding: 3px 10px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  cursor: pointer;
+  transition: background 0.13s ease;
+}
+
+.sessions-resume:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.sessions-resume:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  border-color: var(--line-2);
+  background: transparent;
+  color: var(--dim);
+}
+
+.sessions-delete {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1;
+  padding: 3px 7px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  transition: color 0.13s ease, background 0.13s ease, border-color 0.13s ease;
+}
+
+.sessions-delete:hover:not(:disabled) {
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+}
+
+.sessions-delete:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* the unresolved-log note spans the row rather than squeezing a column */
+.sessions-error {
+  grid-column: 1 / -1;
+  font-size: 10.5px;
+  color: var(--notice-title);
+  padding-bottom: 2px;
+}
+
+/* the new-session form sits in the toolbar: a folder field (datalist of folders
+   you already have sessions in) plus the one button that acts on it. */
+.sessions-new {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sessions-cwd {
+  width: 250px;
+}
+
+.sessions-start {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  padding: 5px 11px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.13s ease;
+}
+
+.sessions-start:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.sessions-start:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ------------------------------------------------------ the section strip */
+/* the tabs used to be squeezed until every label read "bird's-..." -- thirteen
+   tabs in one 52px header row, and the tail of the row was simply gone. the
+   industry answer is what this is now:
+     - a label is NEVER truncated: the strip scrolls (wheel, trackpad, arrow
+       keys) and the active tab scrolls itself into view;
+     - whatever does not fit is one click away in the overflow menu;
+     - ctrl+k opens a searchable palette over every section.
+   the strip is a scroll container with no visible scrollbar (chrome/edge
+   style), the edges fade while there is more on that side, and the overflow
+   button lives OUTSIDE the scroller so it never scrolls away. */
+.views-wrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.views {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.views::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* the fade tells the truth about what is off-screen */
+.views.can-scroll-right {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent 100%);
+}
+
+.views.can-scroll-left {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px);
+  mask-image: linear-gradient(90deg, transparent 0, #000 26px);
+}
+
+.views.can-scroll-left.can-scroll-right {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%);
+}
+
+.views .view {
+  flex: 0 0 auto;
+  /* the compact metrics: EVERY tab has to fit in one header row, so the
+     padding, the gap and the type are tight on purpose. a label that does
+     not fit is a truncated name, and a truncated name is worse than a short
+     one -- the long names carry a `short` form in the manifest, and the full
+     name lives in the tooltip, the overflow menu and the palette. */
+  gap: 5px;
+  padding: 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
+.views .view .ico {
+  width: 16px;
+  height: 16px;
+}
+
+.nav-more {
+  flex: 0 0 auto;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: 0 2px 0 4px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.nav-more:hover {
+  background: var(--btn-hover);
+  color: var(--fg);
+}
+
+.nav-more[aria-expanded='true'] {
+  background: var(--chip-active);
+  color: var(--accent);
+}
+
+.nav-menu {
+  position: absolute;
+  top: calc(100% - 2px);
+  right: 0;
+  z-index: 80;
+  min-width: 240px;
+  max-width: 360px;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
+}
+
+.nav-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nav-menu-item:hover {
+  background: var(--btn-hover);
+}
+
+.nav-menu-item.is-active {
+  background: var(--chip-active);
+  color: var(--accent);
+}
+
+.nav-menu-item .view-ico {
+  flex: 0 0 auto;
+}
+
+.nav-menu-label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nav-menu-id,
+.palette-id {
+  flex: 0 0 auto;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+/* --------------------------------------------------------- the palette */
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: start center;
+  padding-top: 14vh;
+  background: rgba(2, 5, 10, 0.42);
+}
+
+.palette {
+  width: min(560px, 92vw);
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.45);
+}
+
+.palette-input {
+  width: 100%;
+  padding: 13px 15px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14.5px;
+  outline: none;
+}
+
+.palette-input::placeholder {
+  color: var(--dim);
+}
+
+.palette-list {
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.palette-item .view-ico {
+  flex: 0 0 auto;
+}
+
+.palette-item.is-cursor {
+  background: var(--chip-active);
+}
+
+.palette-item.is-active .palette-name {
+  color: var(--accent);
+}
+
+.palette-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.palette-empty {
+  padding: 16px;
+  color: var(--dim);
+  font-size: 12.5px;
+}
+
+.palette-foot {
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 11px;
+}
+
+/* ------------------------------------------------- the new icons, in motion */
+/* the overflow chevron leans into the direction it goes; the search lens
+   sweeps and its handle taps. nothing in this panel is a static glyph. */
+.ico-more-front {
+  animation: more-lean 2.6s ease-in-out infinite;
+}
+
+.ico-more-back {
+  animation: more-lean 2.6s ease-in-out infinite;
+  animation-delay: 0.22s;
+}
+
+@keyframes more-lean {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: translateX(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(1.6px);
+  }
+}
+
+.ico-search-lens {
+  transform-origin: center;
+  animation: search-sweep 3.4s ease-in-out infinite;
+}
+
+.ico-search-handle {
+  transform-origin: 15px 15px;
+  animation: search-tap 3.4s ease-in-out infinite;
+}
+
+@keyframes search-sweep {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(0.88);
+  }
+}
+
+@keyframes search-tap {
+  0%,
+  70%,
+  100% {
+    transform: rotate(0deg);
+  }
+  82% {
+    transform: rotate(-9deg);
+  }
+}

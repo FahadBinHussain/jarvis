@@ -1,0 +1,1 @@
+{"compilerOptions":{"declaration":false,"module":"NodeNext","moduleResolution":"NodeNext","noEmit":false,"outDir":"dist","rootDir":"src","sourceMap":false},"extends":"./tsconfig.json","include":["src"]}

@@ -1,0 +1,19 @@
+{
+  "name": "@monitor/contracts",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "the single source of truth for section shape and health. no URLs in here, ever.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  }
+}

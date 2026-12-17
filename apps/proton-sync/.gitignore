@@ -1,0 +1,4 @@
+# local-only: real config (addresses + engine token), cursor state, logs. never commit.
+config.json
+state/
+logs/

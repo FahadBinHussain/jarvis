@@ -1,0 +1,14 @@
+{
+  "name": "@monitor/root",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "jarvis: a personal ecosystem monitor \u2014 a shell that composes local services behind one contract",
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm -r build",
+    "start": "pnpm --filter @monitor/api start",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "packageManager": "pnpm@12.13.0"
+}

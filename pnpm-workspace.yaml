@@ -1,0 +1,14 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# esbuild ships a platform binary via install script; vite needs it.
+allowBuilds:
+  esbuild: true
+
+minimumReleaseAgeExclude:
+  - hono@4.13.17
+  - "@zone-eu/mailsplit@5.4.31"
+  - imapflow@2.12.1
+  - libmime@5.6.5
+  - libqp@3.0.2

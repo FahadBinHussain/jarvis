@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>monitor</title>
+    <script>
+      // the theme follows the operating system unless the user picked one by
+      // hand. this runs BEFORE the first paint, so there is no flash of the
+      // wrong theme. 'auto' (or nothing stored) = ask prefers-color-scheme.
+      try {
+        var KEY = 'monitor:theme';
+        var MIGRATED = 'monitor:theme:migrated';
+        var raw = localStorage.getItem(KEY);
+        // the old build stored 'dark' on every load, even when the user never
+        // touched the toggle -- that was the old default, not a decision. one
+        // time only, those become 'auto' so the system decides from now on.
+        if (!localStorage.getItem(MIGRATED)) {
+          localStorage.setItem(MIGRATED, '1');
+          if (raw === 'light' || raw === 'dark') {
+            raw = 'auto';
+            localStorage.setItem(KEY, 'auto');
+          }
+        }
+        var system = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        var mode = (raw === 'light' || raw === 'dark') ? raw : system;
+        document.documentElement.setAttribute('data-theme', mode);
+      } catch {}
+      window.addEventListener('error', function(e) {
+        var el = document.getElementById('boot-error') || document.createElement('div');
+        el.id = 'boot-error';
+        el.style.cssText = 'position:fixed;inset:0;background:#09090b;color:#f87171;font-family:monospace;padding:24px;z-index:999999;overflow:auto;font-size:13px;white-space:pre-wrap;';
+        el.textContent = 'MONITOR BOOT ERROR:\n' + (e.error ? e.error.stack || e.error.message : e.message);
+        document.body.appendChild(el);
+      });
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

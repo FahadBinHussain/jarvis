@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+/*
+ * responsive guard: no element may ever widen the page past the
+ * viewport. one too-wide row (the header, before it learned to wrap)
+ * makes phone browsers shrink-to-fit the WHOLE app into a corner --
+ * clipping the stray box is the backstop, the layouts themselves
+ * wrap and truncate as the real fix.
+ */
+html,
+body {
+  overflow-x: clip;
+}
+
+/*
+ * daisyui: the full built-in set (35) + this app's own "monitor" theme as
+ * the default. switching is the data-theme attribute on <html>; the picker
+ * in the header sets it and persists it to localStorage.
+ */
+@plugin "daisyui" {
+  themes:
+    monitor --default, light, dark, cupcake, bumblebee, emerald, corporate,
+    synthwave, retro, cyberpunk, valentine, halloween, garden, forest, aqua,
+    lofi, pastel, fantasy, wireframe, black, luxury, dracula, cmyk, autumn,
+    business, acid, lemonade, night, coffee, winter, dim, nord, sunset,
+    caramellatte, abyss, silk;
+}
+
+/* the app's original skin, kept as a daisy theme so the default look is
+ * unchanged: deep blue-black panels, synchrotron teal-green accent. */
+@plugin "daisyui/theme" {
+  name: "monitor";
+  default: true;
+  color-scheme: dark;
+  --color-base-100: oklch(0.13 0.02 260);
+  --color-base-200: oklch(0.19 0.025 260);
+  --color-base-300: oklch(0.24 0.03 260);
+  --color-base-content: oklch(0.93 0.01 250);
+  --color-primary: oklch(0.78 0.17 165);
+  --color-primary-content: oklch(0.16 0.03 165);
+  --color-secondary: oklch(0.62 0.12 290);
+  --color-secondary-content: oklch(0.95 0.02 290);
+  --color-accent: oklch(0.8 0.15 200);
+  --color-accent-content: oklch(0.16 0.03 200);
+  --color-neutral: oklch(0.24 0.03 260);
+  --color-neutral-content: oklch(0.9 0.01 250);
+  --color-info: oklch(0.72 0.12 230);
+  --color-info-content: oklch(0.14 0.02 230);
+  --color-success: oklch(0.72 0.16 150);
+  --color-success-content: oklch(0.14 0.03 150);
+  --color-warning: oklch(0.8 0.16 85);
+  --color-warning-content: oklch(0.16 0.03 85);
+  --color-error: oklch(0.62 0.24 25);
+  --color-error-content: oklch(0.96 0.02 25);
+}
+
+/*
+ * design tokens: the app's own names, bridged onto the active daisy theme
+ * so every component re-skins when the theme changes. danger stays a true
+ * red (daisy's error) -- a red tab in this house means "act".
+ */
+@theme {
+  --font-display: var(--font-space-grotesk), "Space Grotesk", system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-void: var(--color-base-100);
+  --color-panel: var(--color-base-200);
+  --color-panel-hi: var(--color-base-300);
+  --color-line: color-mix(in oklch, var(--color-base-content) 16%, var(--color-base-200));
+  --color-ink: var(--color-base-content);
+  --color-ink-dim: color-mix(in oklch, var(--color-base-content) 62%, var(--color-base-100));
+  --color-accent: var(--color-primary);
+  --color-accent-dim: color-mix(in oklch, var(--color-primary) 65%, var(--color-base-100));
+  --color-warn: var(--color-warning);
+  --color-danger: var(--color-error);
+  /* light red wash for a banned row in the sheets grid -- reads on
+     both themes because it is the error hue mixed over the panel. */
+  --color-danger-soft: color-mix(in oklch, var(--color-error) 16%, transparent);
+}
+
+body {
+  background:
+    radial-gradient(1200px 600px at 80% -10%, color-mix(in oklch, var(--color-primary) 16%, transparent), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, color-mix(in oklch, var(--color-secondary) 14%, transparent), transparent 55%),
+    var(--color-void);
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  min-height: 100vh;
+}
+
+/* the glass used by every card: one recipe, so panels read as one system. */
+.glass {
+  background: color-mix(in oklch, var(--color-panel) 78%, transparent);
+  border: 1px solid color-mix(in oklch, var(--color-line) 65%, transparent);
+  backdrop-filter: blur(14px);
+  border-radius: 1.1rem;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}

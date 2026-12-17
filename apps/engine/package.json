@@ -1,0 +1,30 @@
+{
+  "dependencies": {
+    "@hono/node-server": "^2.1.6",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.17",
+    "imapflow": "^2.12.1",
+    "pg": "^8.23.1"
+  },
+  "description": "the cloud mail engine: oauth enrollment, push-driven gmail sync into postgres, and the read + manage api + metrics the cloud shell consumes. quota is spent on deltas and writes only -- reads come from the mirror.",
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.0"
+  },
+  "name": "@monitor/engine",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "db:generate": "drizzle-kit generate",
+    "dev": "tsx watch src/server.ts",
+    "seed:proton": "node scripts/seed-proton.mjs",
+    "start": "node dist/server.js",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

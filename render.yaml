@@ -1,0 +1,37 @@
+# monitor cloud edition -- the deployable pieces that are not apps.
+# render reads this file for the engine; vercel deploys apps/cloud with
+# its root directory set to apps/cloud (project setting, see AGENTS.md).
+# every secret below is sync: false -- render prompts for the value and
+# never stores it in git. placeholders only, ever.
+
+services:
+  - type: web
+    name: monitor-engine
+    runtime: docker
+    dockerfilePath: ./apps/engine/Dockerfile
+    dockerContext: .
+    # the free plan spins the service down when idle: pushes missed while
+    # asleep are healed by the engine's history catch-up sweep on wake.
+    # nothing is lost, it is just delayed -- see AGENTS.md.
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: TOKEN_ENCRYPTION_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: PUBSUB_TOPIC
+        sync: false
+      - key: PUBSUB_VERIFICATION_TOKEN
+        sync: false
+      - key: ENGINE_SHARED_SECRET
+        sync: false

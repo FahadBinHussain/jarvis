@@ -1,0 +1,45 @@
+{
+  "dependencies": {
+    "@monitor/contracts": "workspace:*",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "bcryptjs": "^3.0.3",
+    "cmdk": "^1.1.1",
+    "daisyui": "^5.7.50",
+    "motion": "^14.10.1",
+    "next": "^16.4.5",
+    "next-auth": "5.0.0-beta.32",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0"
+  },
+  "description": "the cloud shell: next.js presentation over the engine's read + manage api. no mail logic, no tokens -- the engine owns both. section identity comes from @monitor/contracts, exactly like the local shell.",
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.15.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.187.0",
+    "jsdom": "^31.0.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.0"
+  },
+  "name": "@monitor/cloud",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev --turbopack",
+    "mnemora:sync": "node scripts/mnemora-sync.mjs",
+    "prebuild": "node scripts/mnemora-sync.mjs",
+    "predev": "node scripts/mnemora-sync.mjs",
+    "start": "next start",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}
