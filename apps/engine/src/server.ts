@@ -46,6 +46,32 @@
  *                         token minted elsewhere (the shell's device-code
  *                         flow): {email, refreshToken, msClientId}
  *   GET  /metrics         prometheus text
+ *   --- vault unlock approvals (relay model, vault-approvals.ts) ---
+ *   the shell routes live on `authed` (shared-secret gate); the two
+ *   device routes live on their own sub-app with ONE shared API key
+ *   gate (scope vault:request) -- every device uses the same key,
+ *   there is no per-device key or device registry; a device key
+ *   must NEVER pass requireAuth, and the shared secret must never
+ *   reach a device.
+ *   POST /api/vault/unlock-requests  device: open a request
+ *   GET  /api/vault/unlock-requests/:sid/ciphertext  device: one-time fetch
+ *   GET  /api/vault/unlock-requests  shell: pending + recent, no ciphertext
+ *   GET  /api/vault/unlock-requests/:sid  shell: one request, no ciphertext
+ *   POST /api/vault/unlock-requests/:sid/ciphertext  shell: approve (stores it)
+ *   POST /api/vault/unlock-requests/:sid/deny  shell: deny
+ *   GET  /api/vault/status  shell: counts by status
+ *   --- vault login approvals (relay model, vault-login.ts) ---
+ *   same shape as unlock, plus the target email on every row:
+ *   POST /api/vault/login-requests  device: open a request
+ *   GET  /api/vault/login-requests/:sid/ciphertext  device: one-time fetch
+ *   GET  /api/vault/login-requests  shell: pending + recent, no ciphertext
+ *   GET  /api/vault/login-requests/:sid  shell: one request, no ciphertext
+ *   POST /api/vault/login-requests/:sid/ciphertext  shell: approve (stores it)
+ *   POST /api/vault/login-requests/:sid/deny  shell: deny
+ *   GET  /api/vault/login-status  shell: counts by status
+ *   the fetch also pins the device to the request's email
+ *   (vault_login_device_emails): a later login request from that
+ *   deviceId for a different email is refused at create (409).
  *
  * /api/* shapes mirror the local inbox (emails/inbox/server.mjs) on
  * purpose: the shell learned those shapes first, and a second dialect
@@ -72,6 +98,36 @@ import { toProtonRow, validateProtonIngestBody, validateProtonSeedBody, validate
 import { ProtonSidecar } from './proton-sidecar.js';
 import { ProtonProviderConflictError, SyncEngine, YahooProviderConflictError } from './sync.js';
 import { UnsubscribeError, unsubscribeMessage } from './unsubscribe.js';
+import {
+  approveVaultUnlockRequest,
+  createDeviceKeyVerifier,
+  createVaultUnlockRequest,
+  denyVaultUnlockRequest,
+  DrizzleVaultUnlockStore,
+  fetchVaultCiphertextOnce,
+  getVaultUnlockRequest,
+  listVaultUnlockRequests,
+  requireDeviceVaultKey,
+  validateCiphertextBody,
+  validateCreateVaultUnlockRequest,
+  validateDenyBody,
+  vaultUnlockStatusCounts,
+  type DeviceKeyVerifier,
+  type VaultDeviceVariables,
+  type VaultUnlockStore,
+} from './vault-approvals.js';
+import {
+  approveVaultLoginRequest,
+  createVaultLoginRequest,
+  denyVaultLoginRequest,
+  DrizzleVaultLoginStore,
+  fetchVaultLoginCiphertextOnce,
+  getVaultLoginRequest,
+  listVaultLoginRequests,
+  validateCreateVaultLoginRequest,
+  vaultLoginStatusCounts,
+  type VaultLoginStore,
+} from './vault-login.js';
 import { validateYahooCredentialsBody, validateYahooSeedBody } from './yahoo-envelope.js';
 import { YahooImap } from './yahoo-imap.js';
 
@@ -81,6 +137,21 @@ const FOLDERS: Record<string, string | null> = { inbox: 'INBOX', spam: 'SPAM', t
  *  accounts table writes. an unknown value is a loud 400, like the
  *  folder check, never a silent unfiltered list. */
 const PROVIDERS = ['gmail', 'outlook', 'proton', 'yahoo'] as const;
+
+/** an account whose sync died only because no credential/session was ever
+ *  stored for it is dark by decision, not failing: the operator dropped
+ *  those accounts on purpose (2026-12-05: the two yahoo accounts ship
+ *  dark, no seeding), so they must not feed the red "failing to sync"
+ *  banner. the marker is the shared "seed one first" sentence both
+ *  never-seeded errors carry (yahoo's YahooCredentialsMissingError and
+ *  proton's ProtonSessionMissingError). a real sync error -- expired
+ *  token, refused connection -- carries no such sentence and still alarms.
+ *  the account itself stays dark in the accounts list: only the banner
+ *  count drops it. the web's overview banner applies the same rule
+ *  (MailsOverviewSection.tsx) because it reads lastSyncError directly. */
+function isNeverSeededError(error: string): boolean {
+  return error.includes(' -- seed one first ');
+}
 
 function flagsFromLabels(labelIds: string[]): string[] {
   const flags: string[] = [];
@@ -104,6 +175,19 @@ interface EngineDeps {
    *  proton: main() always passes it, and the yahoo routes 503
    *  loudly without it. */
   yahoo?: YahooImap | null;
+  /** the vault unlock-approval store. Optional only so tests can
+   *  pass an in-memory store (no test may write to the production
+   *  mirror); main() always passes the drizzle store, and buildApp
+   *  builds one from `db` when none is given. */
+  vaultStore?: VaultUnlockStore;
+  /** the vault login-approval store. Same optional-only-for-tests
+   *  shape as vaultStore: main() always passes the drizzle store,
+   *  and buildApp builds one from `db` when none is given. */
+  vaultLoginStore?: VaultLoginStore;
+  /** the device-key verifier for the vault device routes. Optional
+   *  only so tests can pass a fake; main() always leaves it unset
+   *  and buildApp builds the real hash+scope verifier from `db`. */
+  verifyDeviceKey?: DeviceKeyVerifier;
 }
 
 /** where enrollment success lands: the shell's main page, with the
@@ -190,8 +274,11 @@ export async function loadAccountGrant(
   return { refreshToken: decryptToken(acct.refreshTokenEnc, key), msClientId: acct.msClientId };
 }
 
-export function buildApp({ cfg, db, sync, graph, proton, yahoo }: EngineDeps): Hono {
+export function buildApp({ cfg, db, sync, graph, proton, yahoo, vaultStore, vaultLoginStore, verifyDeviceKey }: EngineDeps): Hono {
   const app = new Hono();
+  const vault = vaultStore ?? new DrizzleVaultUnlockStore(db);
+  const vaultLogin = vaultLoginStore ?? new DrizzleVaultLoginStore(db);
+  const verifyDevice = verifyDeviceKey ?? createDeviceKeyVerifier(db);
 
   app.get('/health', async (c) => {
     try {
@@ -373,6 +460,61 @@ export function buildApp({ cfg, db, sync, graph, proton, yahoo }: EngineDeps): H
   const authed = new Hono();
   authed.use('*', requireAuth(cfg.sharedSecret));
 
+  /** vault unlock approvals -- the DEVICE half. this sub-app is NOT
+   *  behind requireAuth: devices authenticate with ONE shared API
+   *  key (scope vault:request) -- every device uses the same key,
+   *  there is no per-device key or device registry -- and the
+   *  shared secret must never reach a device. mounted on the root
+   *  app next to `authed`
+   *  (see the bottom of buildApp). the raw key is never logged;
+   *  only its hash reaches the database (see vault-approvals.ts).
+   *
+   *  the device gate is attached PER ROUTE, never with use('*'):
+   *  the shell's approve route shares the /:sid/ciphertext path
+   *  shape (POST vs the device's GET), and a sub-app-wide device
+   *  middleware would 401 the operator's approve before the shell
+   *  routes ever saw it. */
+  const vaultDevice = new Hono<{ Variables: VaultDeviceVariables }>();
+  const deviceAuth = requireDeviceVaultKey(verifyDevice);
+
+  vaultDevice.post('/api/vault/unlock-requests', deviceAuth, async (c) => {
+    const body = (await c.req.json().catch(() => null)) as unknown;
+    const v = validateCreateVaultUnlockRequest(body);
+    if (!v.ok) return c.json({ error: v.error, fix: v.fix }, 400);
+    const created = await createVaultUnlockRequest(vault, v.input, c.var.deviceKey.keyId);
+    if (created.status === 201) return c.json({ ok: true, request: created.value }, 201);
+    return c.json({ error: created.error, fix: created.fix }, created.status);
+  });
+
+  /** the one-time ciphertext fetch: the first fetch returns the
+   *  blob and completes the request in the same UPDATE; a second
+   *  fetch finds status completed and answers 410. */
+  vaultDevice.get('/api/vault/unlock-requests/:sid/ciphertext', deviceAuth, async (c) => {
+    const fetched = await fetchVaultCiphertextOnce(vault, c.req.param('sid'));
+    if (fetched.status !== 200) return c.json({ error: fetched.error, fix: fetched.fix }, fetched.status);
+    return c.json({ ciphertext: fetched.ciphertext });
+  });
+
+  /** vault login approvals -- the DEVICE half, same gate and same
+   *  shapes as unlock, plus the target email in the create body.
+   *  the one-time fetch also pins the device to the request's
+   *  email (see vault-login.ts) -- a later login request from this
+   *  deviceId for a different email is refused at create. */
+  vaultDevice.post('/api/vault/login-requests', deviceAuth, async (c) => {
+    const body = (await c.req.json().catch(() => null)) as unknown;
+    const v = validateCreateVaultLoginRequest(body);
+    if (!v.ok) return c.json({ error: v.error, fix: v.fix }, 400);
+    const created = await createVaultLoginRequest(vaultLogin, v.input, c.var.deviceKey.keyId);
+    if (created.status === 201) return c.json({ ok: true, request: created.value }, 201);
+    return c.json({ error: created.error, fix: created.fix }, created.status);
+  });
+
+  vaultDevice.get('/api/vault/login-requests/:sid/ciphertext', deviceAuth, async (c) => {
+    const fetched = await fetchVaultLoginCiphertextOnce(vaultLogin, c.req.param('sid'));
+    if (fetched.status !== 200) return c.json({ error: fetched.error, fix: fetched.fix }, fetched.status);
+    return c.json({ ciphertext: fetched.ciphertext });
+  });
+
   authed.get('/api/accounts', async (c) => {
     const rows = await db.query.accounts.findMany({ orderBy: (t, { asc }) => [asc(t.email)] });
     return c.json({
@@ -511,7 +653,7 @@ export function buildApp({ cfg, db, sync, graph, proton, yahoo }: EngineDeps): H
     });
     const accts = await db.query.accounts.findMany();
     const failures = accts
-      .filter((a) => a.lastSyncError)
+      .filter((a) => a.lastSyncError && !isNeverSeededError(a.lastSyncError))
       .map((a) => ({ account: a.email, error: a.lastSyncError as string }));
     return c.json({
       merged: rows.map(rowShape),
@@ -1178,13 +1320,111 @@ export function buildApp({ cfg, db, sync, graph, proton, yahoo }: EngineDeps): H
     return c.json({ ok: true, keyId, revokedAt: now.toISOString() });
   });
 
+  /** vault unlock approvals -- the SHELL half, behind requireAuth
+   *  (the shell proxies these for the signed-in operator). no
+   *  response here ever carries ciphertext: list/get return the
+   *  public view, and approve returns the public view of the
+   *  approved request -- the blob itself only ever leaves through
+   *  the device's one-time fetch. */
+  authed.get('/api/vault/unlock-requests', async (c) => {
+    const requests = await listVaultUnlockRequests(vault);
+    return c.json({ ok: true, requests });
+  });
+
+  authed.get('/api/vault/unlock-requests/:sid', async (c) => {
+    const got = await getVaultUnlockRequest(vault, c.req.param('sid'));
+    if (got.status === 200) return c.json({ ok: true, request: got.value });
+    return c.json({ error: got.error, fix: got.fix }, got.status);
+  });
+
+  /** approve: stores the operator's ciphertext (master password
+   *  RSA-OAEP-encrypted in-browser to the request's public key)
+   *  and flips pending -> approved. approvedBy is the signed-in
+   *  shell user's email, passed by the proxying shell, and is
+   *  required so the audit row names who approved. */
+  authed.post('/api/vault/unlock-requests/:sid/ciphertext', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as unknown;
+    const v = validateCiphertextBody(body);
+    if (!v.ok) return c.json({ error: v.error, fix: v.fix }, 400);
+    const approved = await approveVaultUnlockRequest(vault, c.req.param('sid'), v.ciphertext, v.approvedBy);
+    if (approved.status === 200) return c.json({ ok: true, request: approved.value });
+    return c.json({ error: approved.error, fix: approved.fix }, approved.status);
+  });
+
+  authed.post('/api/vault/unlock-requests/:sid/deny', async (c) => {
+    // the shell relay sends { approvedBy } (the signed-in operator's
+    // email); the route reads it so the row records who denied, like
+    // approve does. a missing body still denies (older callers sent
+    // none) -- the row just records approvedBy null.
+    const body = (await c.req.json().catch(() => null)) as unknown;
+    const v = validateDenyBody(body);
+    if (!v.ok) return c.json({ error: v.error, fix: v.fix }, 400);
+    const denied = await denyVaultUnlockRequest(vault, c.req.param('sid'), v.approvedBy);
+    if (denied.status === 200) return c.json({ ok: true, request: denied.value });
+    return c.json({ error: denied.error, fix: denied.fix }, denied.status);
+  });
+
+  authed.get('/api/vault/status', async (c) => {
+    const counts = await vaultUnlockStatusCounts(vault);
+    return c.json(counts);
+  });
+
+  /** vault login approvals -- the SHELL half, behind requireAuth,
+   *  same shapes as unlock: no response here ever carries
+   *  ciphertext (approve returns the public view of the approved
+   *  request); the blob only ever leaves through the device's
+   *  one-time fetch. the list rows carry the target email, which
+   *  the shell shows with a LOGIN badge. */
+  authed.get('/api/vault/login-requests', async (c) => {
+    const requests = await listVaultLoginRequests(vaultLogin);
+    return c.json({ ok: true, requests });
+  });
+
+  authed.get('/api/vault/login-requests/:sid', async (c) => {
+    const got = await getVaultLoginRequest(vaultLogin, c.req.param('sid'));
+    if (got.status === 200) return c.json({ ok: true, request: got.value });
+    return c.json({ error: got.error, fix: got.fix }, got.status);
+  });
+
+  /** approve: stores the operator's ciphertext ({"pw", "totp"}
+   *  RSA-OAEP-encrypted in-browser to the request's public key)
+   *  and flips pending -> approved. approvedBy is the signed-in
+   *  shell user's email, passed by the proxying shell, and is
+   *  required so the audit row names who approved. */
+  authed.post('/api/vault/login-requests/:sid/ciphertext', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as unknown;
+    const v = validateCiphertextBody(body);
+    if (!v.ok) return c.json({ error: v.error, fix: v.fix }, 400);
+    const approved = await approveVaultLoginRequest(vaultLogin, c.req.param('sid'), v.ciphertext, v.approvedBy);
+    if (approved.status === 200) return c.json({ ok: true, request: approved.value });
+    return c.json({ error: approved.error, fix: approved.fix }, approved.status);
+  });
+
+  authed.post('/api/vault/login-requests/:sid/deny', async (c) => {
+    // same shape as the unlock deny: the shell relay sends
+    // { approvedBy }; a missing body still denies, the row just
+    // records approvedBy null.
+    const body = (await c.req.json().catch(() => null)) as unknown;
+    const v = validateDenyBody(body);
+    if (!v.ok) return c.json({ error: v.error, fix: v.fix }, 400);
+    const denied = await denyVaultLoginRequest(vaultLogin, c.req.param('sid'), v.approvedBy);
+    if (denied.status === 200) return c.json({ ok: true, request: denied.value });
+    return c.json({ error: denied.error, fix: denied.fix }, denied.status);
+  });
+
+  authed.get('/api/vault/login-status', async (c) => {
+    const counts = await vaultLoginStatusCounts(vaultLogin);
+    return c.json(counts);
+  });
+
+  app.route('/', vaultDevice);
   app.route('/', authed);
 
   app.notFound((c) =>
     c.json(
       {
         error: 'no such route',
-        routes: ['GET /health', 'GET /enroll', 'GET /oauth/callback', 'POST /pubsub', 'GET /api/accounts', 'GET /api/mail', 'GET /api/message', 'GET /api/thread', 'GET /enroll/microsoft', 'GET /oauth/ms/callback', 'POST /api/send', 'POST /api/modify', 'POST /api/trash', 'POST /api/untrash', 'POST /api/unsubscribe', 'POST /api/sync', 'POST /api/proton/ingest', 'POST /api/proton/seed', 'POST /api/proton/sync', 'POST /api/proton/sessions', 'POST /api/yahoo/seed', 'POST /api/yahoo/credentials', 'POST /api/yahoo/sync', 'POST /api/outlook/import', 'GET /metrics', 'POST /api/apikeys/verify', 'POST /api/apikeys', 'GET /api/apikeys', 'POST /api/apikeys/:keyId/revoke'],
+        routes: ['GET /health', 'GET /enroll', 'GET /oauth/callback', 'POST /pubsub', 'GET /api/accounts', 'GET /api/mail', 'GET /api/message', 'GET /api/thread', 'GET /enroll/microsoft', 'GET /oauth/ms/callback', 'POST /api/send', 'POST /api/modify', 'POST /api/trash', 'POST /api/untrash', 'POST /api/unsubscribe', 'POST /api/sync', 'POST /api/proton/ingest', 'POST /api/proton/seed', 'POST /api/proton/sync', 'POST /api/proton/sessions', 'POST /api/yahoo/seed', 'POST /api/yahoo/credentials', 'POST /api/yahoo/sync', 'POST /api/outlook/import', 'GET /metrics', 'POST /api/apikeys/verify', 'POST /api/apikeys', 'GET /api/apikeys', 'POST /api/apikeys/:keyId/revoke', 'POST /api/vault/unlock-requests', 'GET /api/vault/unlock-requests', 'GET /api/vault/unlock-requests/:sid', 'POST /api/vault/unlock-requests/:sid/ciphertext', 'GET /api/vault/unlock-requests/:sid/ciphertext', 'POST /api/vault/unlock-requests/:sid/deny', 'GET /api/vault/status', 'POST /api/vault/login-requests', 'GET /api/vault/login-requests', 'GET /api/vault/login-requests/:sid', 'POST /api/vault/login-requests/:sid/ciphertext', 'GET /api/vault/login-requests/:sid/ciphertext', 'POST /api/vault/login-requests/:sid/deny', 'GET /api/vault/login-status'],
       },
       404,
     ),
@@ -1220,7 +1460,9 @@ async function main(): Promise<void> {
   const sync = new SyncEngine(cfg, db, gmail, graph);
   const proton = new ProtonSidecar({ cfg, db, sync });
   const yahoo = new YahooImap({ cfg, db, sync });
-  const app = buildApp({ cfg, db, sync, graph, proton, yahoo });
+  const vaultStore = new DrizzleVaultUnlockStore(db);
+  const vaultLoginStore = new DrizzleVaultLoginStore(db);
+  const app = buildApp({ cfg, db, sync, graph, proton, yahoo, vaultStore, vaultLoginStore });
 
   serve({ fetch: app.fetch, port: cfg.port }, (info) => {
     console.log(`[engine] listening on :${info.port} -- enroll accounts at /enroll`);
@@ -1233,8 +1475,26 @@ async function main(): Promise<void> {
   const timer = setInterval(() => void sync.sweep('catchup'), cfg.catchupIntervalMs);
   timer.unref();
 
+  // vault unlock + login sweep: flips pending requests past
+  // expires_at to expired, so a request nobody polls still leaves
+  // the pending state on its own. belt-and-braces next to the lazy
+  // expiry every vault read/write already does (see
+  // vault-approvals.ts / vault-login.ts) -- the tab's counts stay
+  // honest either way. failures log and retry on the next tick; a
+  // dead sweep must never kill the engine.
+  const vaultTimer = setInterval(() => {
+    void vaultStore.expirePending(new Date()).catch((e: unknown) => {
+      console.error(`[vault] expiry sweep failed: ${e instanceof Error ? e.message : String(e)}`);
+    });
+    void vaultLoginStore.expirePending(new Date()).catch((e: unknown) => {
+      console.error(`[vault-login] expiry sweep failed: ${e instanceof Error ? e.message : String(e)}`);
+    });
+  }, 60_000);
+  vaultTimer.unref();
+
   const shutdown = () => {
     clearInterval(timer);
+    clearInterval(vaultTimer);
     void pool.end().finally(() => process.exit(0));
   };
   process.on('SIGTERM', shutdown);

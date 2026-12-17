@@ -8,7 +8,6 @@ import {
 } from '../api';
 import { cx } from '../cx';
 import { readPosition, writePosition } from '../persist';
-import { RefreshIcon } from './icons';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 /**
@@ -313,16 +312,6 @@ export default function AntigravityUsage({ open }: { open: boolean }): ReactNode
         )}
         <span className="grow" />
         <LastUpdatedBadge checkedAt={data?.checkedAt} loading={busy} />
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => void load(true)}
-          disabled={busy}
-          title="ask the helper to re-read the quota now (skips the api's short cache)"
-        >
-          <RefreshIcon spinning={busy} />
-          <span className="sr-only">refresh antigravity usage</span>
-        </button>
       </div>
 
       {state.phase === 'error' && (

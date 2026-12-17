@@ -21,13 +21,18 @@ import type { Db } from './db/client.js';
 import { apiKeyAudit, apiKeys } from './db/schema.js';
 
 /** the scopes a key can carry. 'admin' is not a capability of its
- *  own -- it expands to all five at verify time (expandScopes). */
+ *  own -- it expands to the five mail/accounts scopes at verify
+ *  time (expandScopes). 'vault:request' is deliberately NOT one of
+ *  them: a device key that may ask for a vault unlock must be
+ *  granted it explicitly -- admin keys must not silently gain
+ *  vault-request rights. */
 export const API_KEY_SCOPES = [
   'mail:read',
   'mail:write',
   'mail:unsubscribe',
   'mail:send',
   'accounts:read',
+  'vault:request',
   'admin',
 ] as const;
 

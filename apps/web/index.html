@@ -4,7 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark light" />
-    <title>monitor</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <title>wopr</title>
     <script>
       // the theme follows the operating system unless the user picked one by
       // hand. this runs BEFORE the first paint, so there is no flash of the
@@ -31,7 +38,7 @@
         var el = document.getElementById('boot-error') || document.createElement('div');
         el.id = 'boot-error';
         el.style.cssText = 'position:fixed;inset:0;background:#09090b;color:#f87171;font-family:monospace;padding:24px;z-index:999999;overflow:auto;font-size:13px;white-space:pre-wrap;';
-        el.textContent = 'MONITOR BOOT ERROR:\n' + (e.error ? e.error.stack || e.error.message : e.message);
+        el.textContent = 'WOPR BOOT ERROR:\n' + (e.error ? e.error.stack || e.error.message : e.message);
         document.body.appendChild(el);
       });
     </script>

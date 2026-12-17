@@ -1,5 +1,4 @@
-import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { runJsonHelper } from './remote-helper.js';
 
 /**
  * Trae multi-account, through the trae helper.
@@ -140,76 +139,16 @@ interface HelperPayload {
   readonly [key: string]: unknown;
 }
 
-function resolveHelper(): string {
-  const helper = process.env[TRAE_HELPER_ENV]?.trim() || null;
-  if (!helper) {
-    throw new TraeError(
-      `${TRAE_HELPER_ENV} is not set in apps/api/.env, so there is no Trae helper to run`,
-      `set it to trae.ai\\trae-account.ps1 (expanded, not %APPDATA%-style relative), then restart the api`,
-    );
-  }
-  if (!existsSync(helper)) {
-    throw new TraeError(
-      `the Trae helper at ${helper} does not exist`,
-      `fix ${TRAE_HELPER_ENV} in apps/api/.env; the api will not inline the switch logic`,
-    );
-  }
-  return helper;
-}
-
-/** run the helper and parse the single json object it prints. */
 function runHelper(args: readonly string[], timeoutMs: number, what: string): Promise<HelperPayload> {
-  const helper = resolveHelper();
-  return new Promise((resolve, reject) => {
-    execFile(
-      SHELL,
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helper, ...args],
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout, stderr) => {
-        const failure = err as (NodeJS.ErrnoException & { killed?: boolean }) | null;
-        if (failure?.code === 'ENOENT') {
-          reject(
-            new TraeError(
-              `${SHELL} is not on PATH for the api, so ${what} cannot run`,
-              `install PowerShell 7 (scoop install pwsh7) or set PATH for the api process`,
-            ),
-          );
-          return;
-        }
-        if (failure?.killed) {
-          reject(
-            new TraeError(
-              `${what} did not answer within ${Math.round(timeoutMs / 1000)}s`,
-              `run "pwsh -File ${helper} ${args.join(' ')}" by hand and see where it stalls`,
-            ),
-          );
-          return;
-        }
-        // a refusal throws with no json on stdout; the stderr text IS the reason,
-        // so it is carried into the fix instead of being swallowed.
-        const start = stdout.indexOf('{');
-        if (start < 0) {
-          reject(
-            new TraeError(
-              `${what} printed no json${err ? ` (${err.message})` : ''}`,
-              `run "pwsh -File ${helper} ${args.join(' ')}" by hand; stderr: ${stderr.trim() || '(empty)'}`,
-            ),
-          );
-          return;
-        }
-        try {
-          resolve(JSON.parse(stdout.slice(start)) as HelperPayload);
-        } catch (parseErr) {
-          reject(
-            new TraeError(
-              `${what} printed unparseable json -- ${(parseErr as Error).message}`,
-              `the helper's -Json shape drifted; check ConvertTo-Json in ${helper}`,
-            ),
-          );
-        }
-      },
-    );
-  });
+  return runJsonHelper({
+    localEnvPath: process.env[TRAE_HELPER_ENV],
+    remoteRelPath: 'trae.ai\\trae-account.ps1',
+    args,
+    timeoutMs,
+    what,
+    helperLabel: 'trae',
+    makeError: (msg, hint) => new TraeError(msg, hint),
+  }) as Promise<HelperPayload>;
 }
 
 function asString(value: unknown, field: string): string | null {

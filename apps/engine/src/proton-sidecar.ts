@@ -4,7 +4,7 @@
  * Proton has no OAuth grant to store -- a proton account row carries
  * refresh_token_enc NULL by design -- so the engine cannot sync it
  * the way it syncs gmail/outlook. Instead it shells out to proton-cli
- * (roman-16/proton-cli, pinned v5.5.0 in the Dockerfile), the same
+ * (roman-16/proton-cli, pinned v5.5.0 in scripts/render-build.sh), the same
  * tool the laptop sync used, with the session JSON stored encrypted
  * in proton_sessions and restored into a throwaway profile dir for
  * each run. The trigger is POST /api/proton/sync, fired every 10

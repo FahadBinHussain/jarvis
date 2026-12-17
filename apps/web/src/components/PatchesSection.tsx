@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { fetchPatches, RequestError, type PatchAppRow, type PatchPayload, type PatchSlotRow, type PatchVerdict } from '../api';
 import { cx } from '../cx';
 import Notice from './Notice';
-import { RefreshIcon, renderSectionIcon } from './icons';
+import { renderSectionIcon } from './icons';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 /**
@@ -131,10 +131,6 @@ export default function PatchesSection({ active }: { active: boolean }): ReactNo
           title="re-read every patched file byte by byte (close to a gigabyte, tens of seconds on a cold disk)"
         >
           {rescanning ? 're-reading bytes…' : 're-scan bytes now'}
-        </button>
-        <button type="button" className="icon-btn" onClick={() => void load(false)} disabled={busy} title="re-check the fingerprints now">
-          <RefreshIcon spinning={busy || rescanning} />
-          <span className="sr-only">refresh patch state</span>
         </button>
       </div>
 

@@ -23,6 +23,19 @@ export interface EngineConfig {
    *  sweep is the self-healing half of the design: pushes missed while the
    *  host slept are closed by it, so mail is delayed, never lost. */
   catchupIntervalMs: number;
+  /** how often the catch-up sweep re-checks a GMAIL account. gmail is
+   *  push-driven (pubsub), so the sweep is only the healing path and
+   *  watch renewal -- running it at the sweep tick for every account
+   *  was the service's bandwidth floor (2026-12-17: ~6.5 MB/h egress
+   *  at idle on render, where service-initiated egress counts against
+   *  the 5 GB/mo hobby cap). outlook has no push, so it keeps the
+   *  sweep tick for its inbox. */
+  gmailCatchupIntervalMs: number;
+  /** how often the sweep walks outlook's NON-inbox folders. the inbox
+   *  walks every sweep tick; junk/deleted/sent/archive/drafts are
+   *  five extra graph delta calls per account per tick for folders
+   *  that change rarely. */
+  outlookFullIntervalMs: number;
   /** watches expiring within this window are renewed by the sweep. */
   watchRenewWindowMs: number;
   /** messages kept per account from the initial sync. */
@@ -98,6 +111,8 @@ export function loadConfig(): EngineConfig {
     pubsubVerificationToken: required('PUBSUB_VERIFICATION_TOKEN'),
     sharedSecret: required('ENGINE_SHARED_SECRET'),
     catchupIntervalMs: intVar('CATCHUP_INTERVAL_MS', 5 * 60_000),
+    gmailCatchupIntervalMs: intVar('GMAIL_CATCHUP_INTERVAL_MS', 30 * 60_000),
+    outlookFullIntervalMs: intVar('OUTLOOK_FULL_INTERVAL_MS', 30 * 60_000),
     watchRenewWindowMs: intVar('WATCH_RENEW_WINDOW_MS', 24 * 3_600_000),
     initialSyncLimit: intVar('INITIAL_SYNC_LIMIT', 200),
     shellBaseUrl: (process.env['SHELL_BASE_URL'] ?? '').trim().replace(/\/+$/, '') || 'https://wopr.vercel.app',

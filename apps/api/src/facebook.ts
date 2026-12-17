@@ -1,7 +1,7 @@
-import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { runJsonHelper } from './remote-helper.js';
 
 /**
  * Facebook multi-account, through the facebook helper.
@@ -145,80 +145,16 @@ interface HelperPayload {
   readonly [key: string]: unknown;
 }
 
-function resolveHelper(): string {
-  const helper = process.env[FACEBOOK_HELPER_ENV]?.trim() || null;
-  if (!helper) {
-    throw new FacebookError(
-      `${FACEBOOK_HELPER_ENV} is not set in apps/api/.env, so there is no facebook helper to run`,
-      `set it to facebook.com\\facebook-account.ps1 (expanded, not %APPDATA%-style relative), then restart the api`,
-    );
-  }
-  if (!existsSync(helper)) {
-    throw new FacebookError(
-      `the facebook helper at ${helper} does not exist`,
-      `fix ${FACEBOOK_HELPER_ENV} in apps/api/.env; the api will not inline the switch logic`,
-    );
-  }
-  return helper;
-}
-
-/** run the helper and parse the single json object it prints. */
 function runHelper(args: readonly string[], timeoutMs: number, what: string): Promise<HelperPayload> {
-  const helper = resolveHelper();
-  return new Promise((resolve, reject) => {
-    execFile(
-      SHELL,
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helper, ...args],
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout, stderr) => {
-        const failure = err as (NodeJS.ErrnoException & { killed?: boolean }) | null;
-        if (failure?.code === 'ENOENT') {
-          reject(
-            new FacebookError(
-              `${SHELL} is not on PATH for the api, so ${what} cannot run`,
-              `install PowerShell 7 (scoop install pwsh7) or set PATH for the api process`,
-            ),
-          );
-          return;
-        }
-        if (failure?.killed) {
-          reject(
-            new FacebookError(
-              `${what} did not answer within ${Math.round(timeoutMs / 1000)}s`,
-              `run "pwsh -File ${helper} ${args.join(' ')}" by hand and see where it stalls`,
-            ),
-          );
-          return;
-        }
-        // a refusal throws with no json on stdout; the stderr text IS the
-        // reason, so it becomes the message the panel shows -- not a noisy
-        // "printed no json" with the command line stapled to it.
-        const start = stdout.indexOf('{');
-        if (start < 0) {
-          const reason = stderr.trim();
-          reject(
-            new FacebookError(
-              reason || `${what} printed no json${err ? ` (${err.message})` : ''}`,
-              reason
-                ? `the facebook helper refused. run "pwsh -File ${helper} ${args.join(' ')}" by hand to see it yourself`
-                : `run "pwsh -File ${helper} ${args.join(' ')}" by hand; stderr: (empty)`,
-            ),
-          );
-          return;
-        }
-        try {
-          resolve(JSON.parse(stdout.slice(start)) as HelperPayload);
-        } catch (parseErr) {
-          reject(
-            new FacebookError(
-              `the helper's -Json shape drifted; check ConvertTo-Json in ${helper}`,
-              String(parseErr),
-            ),
-          );
-        }
-      },
-    );
-  });
+  return runJsonHelper({
+    localEnvPath: process.env[FACEBOOK_HELPER_ENV],
+    remoteRelPath: 'facebook.com\\facebook-account.ps1',
+    args,
+    timeoutMs,
+    what,
+    helperLabel: 'facebook',
+    makeError: (msg, hint) => new FacebookError(msg, hint),
+  }) as Promise<HelperPayload>;
 }
 
 function asString(value: unknown, field: string): string | null {

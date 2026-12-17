@@ -3,6 +3,8 @@ import { existsSync, openSync, closeSync } from 'node:fs';
 import { appendFile, mkdir, open, readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getDevice } from './devices.js';
+import { runPowerShell } from './device-ssh.js';
 
 /**
  * Bitwarden CLI lock state.
@@ -970,10 +972,33 @@ export interface UnlockRequest {
 export async function requestUnlock(customIdentity?: TransitionIdentity): Promise<UnlockRequest> {
   const approval = process.env[VAULT_APPROVAL_ENV]?.trim() || null;
   if (!approval) {
-    throw new VaultError(
-      `${VAULT_APPROVAL_ENV} is not set in apps/api/.env, so there is no approval module to drive`,
-      `set it to mainframe\\windows\\vault-approval.psm1, then restart the api`,
-    );
+    const dev = await getDevice('laptop-main').catch(() => null);
+    if (!dev || !dev.tailscaleIp || !dev.sshUser || dev.online === false) {
+      throw new VaultError(
+        `${VAULT_APPROVAL_ENV} is not set locally and laptop-main is offline on the tailnet`,
+        'turn on laptop-main with Tailscale + OpenSSH running, or unlock Bitwarden on the laptop.',
+      );
+    }
+    const ctx = (customIdentity?.context || 'monitor-ui').replace(/[^a-zA-Z0-9._ -]/g, '').slice(0, 64) || 'monitor-ui';
+    const ps = [
+      `$ErrorActionPreference = 'Stop'`,
+      `$script = 'C:\\Users\\Admin\\Downloads\\mainframe\\windows\\vault-unlock-request.ps1'`,
+      `if (-not (Test-Path -LiteralPath $script)) { throw "vault-unlock-request.ps1 missing on laptop-main" }`,
+      `Start-Process pwsh -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',$script,'-Context','${ctx}','-NoPhone') -WindowStyle Hidden`,
+      `Write-Output 'DISPATCHED'`,
+    ].join('\n');
+    const res = await runPowerShell({ host: dev.tailscaleIp, username: dev.sshUser }, ps, 20_000);
+    if (res.code !== 0 || !res.stdout.includes('DISPATCHED')) {
+      throw new VaultError(
+        `failed to trigger Jarvis unlock on laptop-main: ${(res.stderr || res.stdout).trim().slice(0, 180)}`,
+        'check monitor-device.key and Bitwarden CLI login state on laptop-main.',
+      );
+    }
+    return {
+      sent: true,
+      channel: 'jarvis relay (via laptop-main)',
+      detail: 'Unlock request sent to Jarvis — approve it in the floating toast, then click refresh.',
+    };
   }
   if (!existsSync(approval)) {
     throw new VaultError(

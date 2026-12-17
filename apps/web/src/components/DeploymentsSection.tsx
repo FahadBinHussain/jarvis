@@ -10,7 +10,8 @@ import {
 } from '../api';
 import { cx } from '../cx';
 import Notice from './Notice';
-import { RefreshIcon, RenderIcon, VercelIcon } from './icons';
+import { VaultLockedNotice } from './VaultLockedNotice';
+import { RenderIcon, VercelIcon } from './icons';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 interface VercelAccountGroup {
@@ -66,7 +67,7 @@ export function VercelSection({ active }: { active: boolean }): ReactNode {
     const timer = window.setInterval(() => {
       if (document.hidden) return;
       void load(false);
-    }, 10_000);
+    }, 30_000);
 
     const onVisibility = () => {
       if (!document.hidden) void load(true);
@@ -143,17 +144,7 @@ export function VercelSection({ active }: { active: boolean }): ReactNode {
             >
               ● LIVE
             </span>
-            <button
-              type="button"
-              className="refresh-btn"
-              onClick={() => void load(true)}
-              disabled={loading}
-              title="Refresh Vercel usage live (?fresh=1)"
-            >
-              <RefreshIcon spinning={loading} />
-              <span>refresh</span>
-            </button>
-            <LastUpdatedBadge checkedAt={data?.checkedAt} loading={loading} ttlMs={45_000} />
+            <LastUpdatedBadge checkedAt={data?.checkedAt} loading={loading} ttlMs={150_000} />
           </div>
           <span className="vault-sub">
             Hobby plan free allowances (100 GB transfer · 1M invocations · 4 CPU-h · 100 deploys/day) · Vercel REST API
@@ -162,21 +153,11 @@ export function VercelSection({ active }: { active: boolean }): ReactNode {
       </div>
 
       {isVaultLocked && (
-        <div
-          className="vault-card"
-          style={{
-            borderLeft: '4px solid var(--accent-warn)',
-            background: 'var(--panel-warn, rgba(234, 179, 8, 0.08))',
-            padding: '14px 18px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: 'var(--accent-warn)' }}>
-            <span>⚠ VAULT LOCKED</span>
-          </div>
-          <p style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-dim)', lineHeight: 1.5 }}>
-            Vercel API tokens are securely stored in your Bitwarden vault. Please unlock the vault from the <strong>Vault</strong> tab to inspect live deployments.
-          </p>
-        </div>
+        <VaultLockedNotice
+          description="Vercel API tokens are securely stored in your Bitwarden vault. Unlock directly to inspect live deployments."
+          onRefresh={() => void load(true)}
+          refreshing={loading}
+        />
       )}
 
       {data && !isVaultLocked && (
@@ -442,7 +423,7 @@ export function RenderSection({ active }: { active: boolean }): ReactNode {
     const timer = window.setInterval(() => {
       if (document.hidden) return;
       void load(false);
-    }, 10_000);
+    }, 30_000);
 
     const onVisibility = () => {
       if (!document.hidden) void load(true);
@@ -516,17 +497,7 @@ export function RenderSection({ active }: { active: boolean }): ReactNode {
             >
               ● LIVE
             </span>
-            <button
-              type="button"
-              className="refresh-btn"
-              onClick={() => void load(true)}
-              disabled={loading}
-              title="Refresh Render services live (?fresh=1)"
-            >
-              <RefreshIcon spinning={loading} />
-              <span>refresh</span>
-            </button>
-            <LastUpdatedBadge checkedAt={data?.checkedAt} loading={loading} ttlMs={45_000} />
+            <LastUpdatedBadge checkedAt={data?.checkedAt} loading={loading} ttlMs={150_000} />
           </div>
           <span className="vault-sub">
             Individual free web services across registered accounts · Render REST API
@@ -535,21 +506,11 @@ export function RenderSection({ active }: { active: boolean }): ReactNode {
       </div>
 
       {isVaultLocked && (
-        <div
-          className="vault-card"
-          style={{
-            borderLeft: '4px solid var(--accent-warn)',
-            background: 'var(--panel-warn, rgba(234, 179, 8, 0.08))',
-            padding: '14px 18px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: 'var(--accent-warn)' }}>
-            <span>⚠ VAULT LOCKED</span>
-          </div>
-          <p style={{ marginTop: '6px', fontSize: '12px', color: 'var(--text-dim)', lineHeight: 1.5 }}>
-            Render API keys are securely stored in your Bitwarden vault. Please unlock the vault from the <strong>Vault</strong> tab to inspect live services.
-          </p>
-        </div>
+        <VaultLockedNotice
+          description="Render API keys are securely stored in your Bitwarden vault. Unlock directly to inspect live services."
+          onRefresh={() => void load(true)}
+          refreshing={loading}
+        />
       )}
 
       {data && !isVaultLocked && (

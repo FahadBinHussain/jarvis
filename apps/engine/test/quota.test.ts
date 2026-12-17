@@ -43,7 +43,13 @@ test('backoff escalates once per burst, not once per concurrent failure', async 
   const failOwnFirstAttempt = () => {
     let tried = false;
     return async () => {
-      await sleep(5);
+      // 100ms, not 0ms: every item must be IN FLIGHT before the first quota
+      // error lands. measured 2026-12-04: with a 5ms delay the FOURTH item had
+      // not even started when the first error paused the queue, so it only
+      // failed AFTER the pause had expired - a second burst, a second
+      // escalation, and a floor of 13 instead of 10. the queue pauses the
+      // items it never started, so "concurrent" has to mean "already running".
+      await sleep(100);
       if (!tried) {
         tried = true;
         const err = new QuotaError('quota exceeded');

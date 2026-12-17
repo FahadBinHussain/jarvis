@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process';
 import { existsSync, statSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { getDevice } from './devices.js';
+import { runPowerShell } from './device-ssh.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -108,28 +110,73 @@ function isVaultUnlocked(): boolean {
   }
 }
 
-async function fetchSupabase(): Promise<SupabaseReport> {
-  if (!isVaultUnlocked()) {
-    return {
-      vaultLocked: true,
-      projects: [],
-      totalAccounts: 0,
-      totalProjects: 0,
-      activeProjects: 0,
-      pausedProjects: 0,
-      totalDiskMb: 0,
-      totalQuotaMb: 0,
-      checkedAt: new Date().toISOString(),
-      notice: 'Bitwarden vault is locked. Unlock in the vault tab to read Supabase fleet usage.',
-    };
-  }
-
-  try {
+async function runDatabasesScript(
+  scriptPath: string,
+  label: string,
+): Promise<{ vaultLocked: true } | { vaultLocked: false; stdout: string }> {
+  if (existsSync(scriptPath)) {
+    if (!isVaultUnlocked()) return { vaultLocked: true };
     const { stdout } = await execFileAsync(
       SHELL,
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SUPABASE_SCRIPT, '-Json'],
-      { timeout: 60_000, maxBuffer: 10 * 1024 * 1024 },
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-Json'],
+      { timeout: 120_000, maxBuffer: 10 * 1024 * 1024 },
     );
+    return { vaultLocked: false, stdout };
+  }
+
+  const dev = await getDevice('laptop-main').catch(() => null);
+  if (!dev || !dev.tailscaleIp || !dev.sshUser || dev.online === false) {
+    throw new DatabasesError(
+      `missing local script (${scriptPath}) and laptop-main is offline on the tailnet`,
+      `turn on laptop-main with Tailscale + OpenSSH running so Render can read ${label}.`,
+    );
+  }
+
+  const ps = [
+    `$ErrorActionPreference = 'Stop'`,
+    `$ProgressPreference = 'SilentlyContinue'`,
+    `$sess = Join-Path $env:APPDATA 'mainframe\\accounts\\bitwarden\\session.key'`,
+    `if (-not (Test-Path -LiteralPath $sess)) { Write-Output '__VAULT_LOCKED__'; exit 0 }`,
+    `$ttlMin = 60`,
+    `$ttlFile = $sess -replace '\\.key$', '.ttl'`,
+    `if (Test-Path -LiteralPath $ttlFile) { try { $n = [int](Get-Content -Raw $ttlFile).Trim(); if ($n -gt 0) { $ttlMin = $n } } catch {} }`,
+    `$ageMin = ((Get-Date) - (Get-Item -LiteralPath $sess).LastWriteTime).TotalMinutes`,
+    `if ($ageMin -ge $ttlMin) { Write-Output '__VAULT_LOCKED__'; exit 0 }`,
+    `$out = & pwsh -NoProfile -ExecutionPolicy Bypass -File '${scriptPath}' -Json 2>&1 | Out-String`,
+    `Write-Output $out`,
+  ].join('\n');
+
+  const res = await runPowerShell({ host: dev.tailscaleIp, username: dev.sshUser }, ps, 120_000);
+  if (res.stdout.includes('__VAULT_LOCKED__')) {
+    return { vaultLocked: true };
+  }
+  if (res.code !== 0) {
+    throw new DatabasesError(
+      `remote ${label} on laptop-main failed (exit ${res.code}): ${(res.stderr || res.stdout).trim().slice(0, 220)}`,
+      'verify Bitwarden vault is unlocked and tokens exist on laptop-main',
+    );
+  }
+  return { vaultLocked: false, stdout: res.stdout };
+}
+
+async function fetchSupabase(): Promise<SupabaseReport> {
+  try {
+    const run = await runDatabasesScript(SUPABASE_SCRIPT, 'supabase-usage-table.ps1');
+    if (run.vaultLocked) {
+      return {
+        vaultLocked: true,
+        projects: [],
+        totalAccounts: 0,
+        totalProjects: 0,
+        activeProjects: 0,
+        pausedProjects: 0,
+        totalDiskMb: 0,
+        totalQuotaMb: 0,
+        checkedAt: new Date().toISOString(),
+        notice: 'Bitwarden vault is locked. Unlock in the vault tab to read Supabase fleet usage.',
+      };
+    }
+    const { stdout } = run;
     const startIdx = stdout.indexOf('[');
     const endIdx = stdout.lastIndexOf(']');
     if (startIdx === -1 || endIdx === -1) {
@@ -233,26 +280,22 @@ export function supabaseDetail(report: SupabaseReport): string {
 }
 
 async function fetchNeon(): Promise<NeonReport> {
-  if (!isVaultUnlocked()) {
-    return {
-      vaultLocked: true,
-      orgs: [],
-      totalAccounts: 0,
-      totalOrgs: 0,
-      totalProjects: 0,
-      totalCuHoursUsed: 0,
-      totalCuHoursLeft: 0,
-      checkedAt: new Date().toISOString(),
-      notice: 'Bitwarden vault is locked. Unlock in the vault tab to read Neon compute-hours.',
-    };
-  }
-
   try {
-    const { stdout } = await execFileAsync(
-      SHELL,
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', NEON_SCRIPT, '-Json'],
-      { timeout: 120_000, maxBuffer: 10 * 1024 * 1024 },
-    );
+    const run = await runDatabasesScript(NEON_SCRIPT, 'neon-hours-table.ps1');
+    if (run.vaultLocked) {
+      return {
+        vaultLocked: true,
+        orgs: [],
+        totalAccounts: 0,
+        totalOrgs: 0,
+        totalProjects: 0,
+        totalCuHoursUsed: 0,
+        totalCuHoursLeft: 0,
+        checkedAt: new Date().toISOString(),
+        notice: 'Bitwarden vault is locked. Unlock in the vault tab to read Neon compute-hours.',
+      };
+    }
+    const { stdout } = run;
     const startIdx = stdout.indexOf('[');
     const endIdx = stdout.lastIndexOf(']');
     if (startIdx === -1 || endIdx === -1) {

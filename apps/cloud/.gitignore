@@ -1,2 +1,4 @@
 *.tsbuildinfo
 src/content/mnemora/
+.vercel
+.env*

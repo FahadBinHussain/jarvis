@@ -13,7 +13,6 @@ import {
 import { cx } from '../cx';
 import { readPosition, writePosition } from '../persist';
 import Notice from './Notice';
-import { RefreshIcon } from './icons';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 /**
@@ -401,16 +400,6 @@ export default function ChatgptAccounts({ active }: { active: boolean }): ReactN
           </button>
         )}
         <LastUpdatedBadge checkedAt={data.checkedAt} loading={busy} />
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => void load()}
-          disabled={busy}
-          title="re-run status-all now"
-        >
-          <RefreshIcon spinning={busy} />
-          <span className="sr-only">refresh chatgpt accounts</span>
-        </button>
       </div>
 
       {/* the loud one: this page is inside a webview host, so a switch closes

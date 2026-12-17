@@ -1,25 +1,34 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { SectionDescriptor } from '@monitor/contracts';
-import { fetchSections, RequestError, runAgentsSync } from './api';
-import { API_BASE, SAME_ORIGIN } from './config';
+import { fetchSections, getSession, getSessionToken, logout, RequestError, runAgentsSync, type SessionStatus } from './api';
+import { API_BASE, apiUrl, SAME_ORIGIN } from './config';
 import { cx } from './cx';
 import CompositeSection from './components/CompositeSection';
 import EmbedSection from './components/EmbedSection';
+import LoginSection from './components/LoginSection';
+import MnemoraSection from './components/MnemoraSection';
+import OutlookImportSection from './components/OutlookImportSection';
 import Notice from './components/Notice';
 import ProtonHistory from './components/ProtonHistory';
-import VaultStatus from './components/VaultStatus';
+import VaultStatus, { GlobalVaultApprovalsBanner } from './components/VaultStatus';
+import SheetsSection from './components/SheetsSection';
+import ChecklistsSection from './components/ChecklistsSection';
 import PatchesSection from './components/PatchesSection';
 import SessionsSection from './components/SessionsSection';
 import AgentsSyncSection from './components/AgentsSyncSection';
 import BirdsEyeSection from './components/BirdsEyeSection';
+import DevicesSection from './components/DevicesSection';
+import UserMenu from './components/UserMenu';
 import SectionNav from './components/SectionNav';
 import SectionPalette from './components/SectionPalette';
-import { BrandIcon, RefreshIcon, SearchIcon, ThemeIcon } from './components/icons';
+import { BrandIcon, SearchIcon, ThemeIcon } from './components/icons';
+import { useLiveConnected, useLiveSync } from './hooks/useLiveSync';
 import {
   onStorageIssue,
   onSystemThemeChange,
   readCachedSections,
   readPosition,
+  readTabOrder,
   readTheme,
   storageIssue,
   systemTheme,
@@ -28,6 +37,7 @@ import {
   type ThemeMode,
   writeCachedSections,
   writePosition,
+  writeTabOrder,
   writeTheme,
 } from './persist';
 
@@ -38,6 +48,50 @@ type Load =
 
 const POLL_MS = 20_000;
 const EMPTY: SectionDescriptor[] = [];
+
+/**
+ * Old Wopr URLs -> the tab that replaces them (port-plan row 12 / D6).
+ * Wopr redirected /mail -> /mails, /overview -> /mails/overview,
+ * /pulse -> /mails/pulse, /apikeys -> /mails/apikeys (carrying the
+ * query string verbatim, so the engine's ?enrolled= / ?enroll_error=
+ * callbacks still land). the SPA has no server routes, so the shell
+ * itself maps the path on boot: a bookmarked old URL lands on the
+ * equivalent tab instead of 404ing. a path this does not know returns
+ * null and the normal default/stored tab applies.
+ *
+ * NOTE the serving half: server.ts currently 404s unknown non-/api
+ * paths, so these paths only reach this code once the integrator adds
+ * the SPA fallback (serve index.html for unknown paths). the mapping
+ * below is the shell half, ready for it. /?enrolled= needs no mapping:
+ * pathname '/' lands on Mails and the overview child parses the query
+ * (EnrollNotice, owned by the mail/overview agents).
+ */
+export function tabIdForPath(pathname: string): string | null {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  switch (path) {
+    case '/mail':
+    case '/mails':
+      return 'mails';
+    case '/overview':
+    case '/mails/overview':
+      return 'mails-overview';
+    case '/pulse':
+    case '/mails/pulse':
+      return 'mails-pulse';
+    case '/apikeys':
+    case '/mails/apikeys':
+      return 'mails-apikeys';
+    default:
+      return null;
+  }
+}
+
+/** the Outlook device-code page is UNLINKED (port-plan row 9 / D2):
+ *  reachable by direct URL only, never in the nav or the palette. */
+export function isOutlookImportPath(pathname: string): boolean {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  return path === '/outlook-import' || path === '/mails/outlook-import';
+}
 
 export default function App(): ReactNode {
   // a reload paints the shell from the last manifest before the network
@@ -51,15 +105,22 @@ export default function App(): ReactNode {
       : { phase: 'loading' };
   });
   const [recheckError, setRecheckError] = useState<{ message: string; hint: string } | null>(null);
+  // the Outlook device-code page renders instead of the tab strip (see
+  // below): it is unlinked, so it owns no tab and must not steal one.
+  const [outlookImport] = useState<boolean>(() => isOutlookImportPath(window.location.pathname));
   // restored before the first paint, so a reload lands on the tab the user left
   // and never flickers through the default one. the selection effect below
-  // still validates it against the live manifest.
-  const [activeId, setActiveId] = useState<string | null>(() => readPosition(TAB_KEY));
+  // still validates it against the live manifest. an old Wopr URL in the
+  // address bar wins over the stored tab: a bookmark is an explicit
+  // navigation to that tab, not a reload of wherever the user was.
+  const [activeId, setActiveId] = useState<string | null>(() =>
+    outlookImport ? null : (tabIdForPath(window.location.pathname) ?? readPosition(TAB_KEY)),
+  );
   // seeded with the restored tab so the cached-manifest boot mounts its frame in
   // the FIRST commit -- the visited effect below would otherwise add it one
   // render later, which on a reload is one extra blank stage.
   const [visited, setVisited] = useState<string[]>(() => {
-    const restored = readPosition(TAB_KEY);
+    const restored = outlookImport ? null : (tabIdForPath(window.location.pathname) ?? readPosition(TAB_KEY));
     return restored ? [restored] : [];
   });
   const [refreshing, setRefreshing] = useState(false);
@@ -69,6 +130,16 @@ export default function App(): ReactNode {
   const [syncNote, setSyncNote] = useState<string | null>(null);
   const [syncNoteBad, setSyncNoteBad] = useState(false);
   const [storageIssueText, setStorageIssueText] = useState<string | null>(() => storageIssue());
+  // phase 2 auth: nothing loads until the session check answers. 'checking'
+  // is the blank first paint (cookie check), 'guest' is the login screen,
+  // 'authed' is the shell. the session check runs once on mount; a google
+  // callback lands back here with a fresh cookie, so it re-checks authed
+  // without a second password prompt.
+  const [auth, setAuth] = useState<'checking' | 'authed' | 'guest'>('checking');
+  // who is signed in (email + google name/picture when the session has
+  // them): the header user menu renders from this. null while guest or
+  // while the check has not answered yet.
+  const [session, setSession] = useState<SessionStatus | null>(null);
   // ctrl+k / cmd+k: the searchable section palette. thirteen tabs are a lot to
   // scroll, a lot more to read -- one key and a few letters is the way.
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -143,11 +214,46 @@ export default function App(): ReactNode {
     }
   }, []);
 
+  // session check first, sections only after it says authed: an unauth
+  // browser must see the login screen, never a 401-flavoured section list.
+  // the same check re-runs after a password sign-in (LoginSection's
+  // onAuthenticated) so the header menu gets the fresh session.
+  const checkSession = useCallback(async (): Promise<void> => {
+    try {
+      const next = await getSession();
+      setSession(next.authenticated ? next : null);
+      setAuth(next.authenticated ? 'authed' : 'guest');
+    } catch {
+      setSession(null);
+      setAuth('guest');
+    }
+  }, []);
+
+  const onSignOut = useCallback(async (): Promise<void> => {
+    await logout();
+    setSession(null);
+    setAuth('guest');
+  }, []);
+
+  useEffect(() => {
+    void checkSession();
+  }, [checkSession]);
+
   // first load. the fetch has its own 15s budget, so 'loading' can never
   // become a permanent state -- it resolves into either content or a notice.
   useEffect(() => {
+    if (auth !== 'authed') return;
     void loadSections(false);
-  }, [loadSections]);
+  }, [auth, loadSections]);
+
+  const liveConnected = useLiveConnected();
+  useLiveSync(
+    ['health'],
+    () => {
+      if (auth === 'authed') void onRefresh();
+    },
+    0,
+  );
 
   // health poll. frames are untouched by this: only the status marks update.
   // When the currently active section is down, poll faster (6s) so transient
@@ -185,15 +291,21 @@ export default function App(): ReactNode {
     };
   }, [load.phase, activeDown, loadSections]);
 
-  // keep a selection that still exists after the section list changes
+  // keep a selection that still exists after the section list changes.
+  // the unlinked Outlook page owns no tab, so it never takes one here.
+  // DEFAULT TAB = mails (port-plan row 12): when there is no valid
+  // stored tab, land on Mails -- the manifest order makes `mails` first,
+  // and this prefers it explicitly so the default survives manifest
+  // order changes (and the mails composite landing after this edit).
   useEffect(() => {
-    if (load.phase !== 'ready') return;
+    if (load.phase !== 'ready' || outlookImport) return;
     const ids = load.sections.map((s) => s.id);
-    const next = activeId && ids.includes(activeId) ? activeId : (ids[0] ?? null);
+    const next =
+      activeId && ids.includes(activeId) ? activeId : ids.includes('mails') ? 'mails' : (ids[0] ?? null);
     if (next !== activeId) setActiveId(next);
     // `load` as a whole, because the dependency array sits outside the
     // `phase === 'ready'` narrowing that would allow `load.sections` here.
-  }, [load, activeId]);
+  }, [load, activeId, outlookImport]);
 
   // frames are mounted once and then kept alive, so switching tabs does not
   // reload a section that already loaded (mail fan-out is expensive).
@@ -260,7 +372,72 @@ export default function App(): ReactNode {
     }
   }, [loadSections]);
 
-  const sections = load.phase === 'ready' ? load.sections : EMPTY;
+  const [tabOrder, setTabOrder] = useState<string[]>(() => readTabOrder());
+
+  const saveTabOrderRemote = useCallback(async (order: string[]): Promise<void> => {
+    try {
+      const tok = getSessionToken();
+      await fetch(apiUrl('/api/prefs/tab-order'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'content-type': 'application/json',
+          ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
+        },
+        body: JSON.stringify({ tabOrder: order }),
+      });
+    } catch {
+      // keep local order; next reorder or reload retries sync
+    }
+  }, []);
+
+  const loadTabOrderRemote = useCallback(async (): Promise<void> => {
+    try {
+      const tok = getSessionToken();
+      const r = await fetch(apiUrl('/api/prefs'), {
+        credentials: 'same-origin',
+        headers: tok ? { Authorization: `Bearer ${tok}` } : undefined,
+      });
+      if (!r.ok) return;
+      const data = (await r.json()) as { tabOrder?: string[] | null };
+      if (Array.isArray(data.tabOrder) && data.tabOrder.length > 0) {
+        setTabOrder(data.tabOrder);
+        writeTabOrder(data.tabOrder);
+      } else {
+        const local = readTabOrder();
+        if (local.length > 0) {
+          void saveTabOrderRemote(local);
+        }
+      }
+    } catch {
+      // ignore transient network failure; local order remains active
+    }
+  }, [saveTabOrderRemote]);
+
+  useEffect(() => {
+    if (auth === 'authed') void loadTabOrderRemote();
+  }, [auth, loadTabOrderRemote]);
+
+  useLiveSync(['prefs'], () => {
+    if (auth === 'authed') void loadTabOrderRemote();
+  }, 0);
+
+  const handleReorderTabs = useCallback((nextOrder: string[]): void => {
+    setTabOrder(nextOrder);
+    writeTabOrder(nextOrder);
+    void saveTabOrderRemote(nextOrder);
+  }, [saveTabOrderRemote]);
+
+  const rawSections = load.phase === 'ready' ? load.sections : EMPTY;
+  const sections =
+    tabOrder.length === 0
+      ? rawSections
+      : [
+          ...tabOrder
+            .map((id) => rawSections.find((s) => s.id === id))
+            .filter((s): s is SectionDescriptor => s !== undefined),
+          ...rawSections.filter((s) => !tabOrder.includes(s.id)),
+        ];
   const down = sections.filter((s) => !s.health?.up);
   const upCount = sections.length - down.length;
   // the tally and the statusbar must never present cached marks as a fresh
@@ -268,61 +445,79 @@ export default function App(): ReactNode {
   const cachedAt = load.phase === 'ready' ? load.cachedAt : undefined;
   const cachedLabel = cachedAt === undefined ? null : new Date(cachedAt).toLocaleTimeString();
 
+  // the gate: no shell, no sections, no data until authed. the login
+  // screen is the whole page while guest; checking is a skeleton so the
+  // first paint is never a flash of the login form for a signed-in user.
+  if (auth === 'guest') {
+    return (
+      <div className="shell">
+        <LoginSection onAuthenticated={() => void checkSession()} />
+      </div>
+    );
+  }
+  if (auth === 'checking') {
+    return (
+      <div className="shell">
+        <Skeleton />
+      </div>
+    );
+  }
+
   return (
     <div className="shell">
       <header className="topbar">
-        <span className="brand">
-          <BrandIcon />
-        </span>
-        <span className="brand-name">monitor</span>
-        <span className="origin" title="api origin this shell is talking to">
-          {SAME_ORIGIN ? 'same-origin' : API_BASE}
-        </span>
-        {/* the section tabs live in the header row itself. they used to be a
-            second 45px strip under it, which is 45px taken from every frame --
-            the mail pane is the one that feels it. */}
+        <div className="topbar-main">
+          <span className="brand">
+            <BrandIcon />
+          </span>
+          <span className="brand-name">wopr</span>
+          <span className="origin" title="api origin this shell is talking to">
+            {SAME_ORIGIN ? 'same-origin' : API_BASE}
+          </span>
+          <span className="grow" />
+          <span
+            className={cx('tally', down.length > 0 && 'is-down', cachedAt !== undefined && 'is-stale')}
+            title={
+              cachedAt !== undefined
+                ? `health marks are from the cached section list (${cachedLabel}) until the first check since this reload lands.`
+                : 'tab-level health. a composite tab (like ai studio) is down when any of its workflows is.'
+            }
+          >
+            {sections.length > 0 ? `${upCount}/${sections.length} up` : '--/-- up'}
+          </span>
+          <span
+            className={cx('live-pill', liveConnected && 'is-live', refreshing && 'is-syncing')}
+            title="real-time stream active (SSE + auto-sync)"
+          >
+            <span className="live-dot" />
+            {liveConnected ? 'live' : 'sync'}
+          </span>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setPaletteOpen(true)}
+            title="jump to a section (ctrl+k)"
+          >
+            <SearchIcon />
+            <span className="sr-only">jump to a section</span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={toggleTheme}
+            title={`theme: ${themeLabel} — click for ${themeNext} mode`}
+          >
+            <ThemeIcon theme={resolvedTheme} />
+            <span className="sr-only">toggle theme</span>
+          </button>
+          {session && <UserMenu session={session} onSignOut={onSignOut} />}
+        </div>
+        {/* the sections get their own band under the brand row: every chip
+            visible in two rows, no overflow menu. the band costs vertical
+            space, which the user chose over a hidden "»" menu. */}
         {load.phase === 'ready' && activeId && (
-          <SectionNav sections={sections} activeId={activeId} onSelect={setActiveId} />
+          <SectionNav sections={sections} activeId={activeId} onSelect={setActiveId} onReorder={handleReorderTabs} />
         )}
-        <span className="grow" />
-        <span
-          className={cx('tally', down.length > 0 && 'is-down', cachedAt !== undefined && 'is-stale')}
-          title={
-            cachedAt !== undefined
-              ? `health marks are from the cached section list (${cachedLabel}) until the first check since this reload lands.`
-              : 'tab-level health. a composite tab (like ai studio) is down when any of its workflows is.'
-          }
-        >
-          {sections.length > 0 ? `${upCount}/${sections.length} up` : '--/-- up'}
-        </span>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => void onRefresh()}
-          disabled={refreshing}
-          title="re-check every section right now"
-        >
-          <RefreshIcon spinning={refreshing} />
-          <span className="sr-only">refresh health</span>
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => setPaletteOpen(true)}
-          title="jump to a section (ctrl+k)"
-        >
-          <SearchIcon />
-          <span className="sr-only">jump to a section</span>
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={toggleTheme}
-          title={`theme: ${themeLabel} — click for ${themeNext} mode`}
-        >
-          <ThemeIcon theme={resolvedTheme} />
-          <span className="sr-only">toggle theme</span>
-        </button>
       </header>
 
       {paletteOpen && load.phase === 'ready' && (
@@ -355,14 +550,25 @@ export default function App(): ReactNode {
         </div>
       )}
 
-      {load.phase === 'ready' && activeId && (
+      {load.phase === 'ready' && outlookImport && (
+        <main className="stage">
+          <div className="pane">
+            <OutlookImportSection />
+          </div>
+        </main>
+      )}
+
+      {load.phase === 'ready' && !outlookImport && activeId && (
         <>
+          <GlobalVaultApprovalsBanner authed={auth === 'authed'} onOpenVault={() => setActiveId('vault')} />
           <main className="stage">
             {sections
               .filter((section) => visited.includes(section.id))
               .map((section) => (
                 <div className="pane" key={section.id} hidden={section.id !== activeId}>
-                  {!section.health?.up && section.id !== 'patches' && (
+                  {!section.health?.up &&
+                    section.id !== 'patches' &&
+                    !(section.children && section.children.length > 0) && (
                     <Notice
                       kind="bad"
                       title={`${section.label} is down`}
@@ -387,12 +593,20 @@ export default function App(): ReactNode {
                     <ProtonHistory active={section.id === activeId} />
                   ) : section.id === 'vault' ? (
                     <VaultStatus active={section.id === activeId} />
+                  ) : section.id === 'sheets' ? (
+                    <SheetsSection active={section.id === activeId} />
+                  ) : section.id === 'checklists' ? (
+                    <ChecklistsSection active={section.id === activeId} />
                   ) : section.id === 'patches' ? (
                     <PatchesSection active={section.id === activeId} />
                   ) : section.id === 'sessions' ? (
                     <SessionsSection active={section.id === activeId} />
+                  ) : section.id === 'devices' ? (
+                    <DevicesSection active={section.id === activeId} />
                   ) : section.id === 'agents-md' ? (
                     <AgentsSyncSection active={section.id === activeId} />
+                  ) : section.id === 'mnemora' ? (
+                    <MnemoraSection active={section.id === activeId} />
                   ) : (
                     <EmbedSection section={section} />
                   )}

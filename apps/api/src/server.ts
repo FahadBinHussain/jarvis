@@ -13,7 +13,7 @@ import { LogError, parseTailParams, readLogTail } from './logs.js';
 import { ProcError, readProcStatus, type ProcStatus } from './proc.js';
 import { probeSection } from './probe.js';
 import { ProxyError, errorPage, proxy, readBody, requestHeaders, send } from './proxy.js';
-import { probeStatus, AUDIO_ROOT_ENV, PROTON_LOGS_ENV } from './status.js';
+import { probeStatus, AUDIO_ROOT_ENV, PROTON_LOGS_ENV, hasStatusCollector } from './status.js';
 import { AudioHistoryError, readAudioHistory } from './audio.js';
 import { ProtonError, readProtonHistory } from './proton.js';
 import { readVault, requestUnlock, syncVault, VaultError } from './vault.js';
@@ -23,12 +23,29 @@ import {
   claimMinimaxSignin,
   harvestAccount,
   loginInProgress,
+  minimaxHelperConfigured,
   readMinimax,
   readMinimaxSignin,
   refreshAccount,
   startLogin,
   switchAccount,
 } from './minimax.js';
+import {
+  cancelCloudLogin,
+  claimMinimaxSigninCloud,
+  cloudLoginInProgress,
+  findCloudAccountOwner,
+  getCloudAccount,
+  getLiveAccount,
+  readMinimaxCloud,
+  readMinimaxSigninCloud,
+  renewCloudCredential,
+  startCloudLogin,
+} from './minimax-cloud.js';
+import { claimLiveAccount, liveFilesFor, renewLiveAccount, switchLiveAccount, syncLiveHeadToDb, waitForSwitch } from './minimax-live.js';
+import { getDevice, listDevices } from './devices.js';
+import { createDeviceFetch, readRemoteSectionBase, readRemoteSectionLog, runPowerShell, SshError } from './device-ssh.js';
+import { DATABASE_URL_FIX, DbUnavailableError } from './db.js';
 import {
   AdcodeError,
   harvestAccount as harvestAdcode,
@@ -118,6 +135,23 @@ import {
   WorkBuddyError,
 } from './workbuddy.js';
 import { StaticSite } from './static.js';
+// phase 2 (hosted monitor): auth gate + ported Wopr tabs. each mount returns
+// false fast for non-matching paths; the integrator wires them here, after
+// the gate, before the generic /api/ 404.
+import { authenticate, mountAuthRoutes, requireAuth } from './auth.js';
+import { handleLiveEvents, publishLiveEvent } from './live-events.js';
+import { mountEnginePassthroughRoutes } from './engine-passthrough.js';
+import { mountMailRoutes } from './mail.js';
+import { mountEnrollRoutes } from './enroll.js';
+import { mountPulseRoutes } from './pulse.js';
+import { mountApikeysRoutes } from './apikeys.js';
+import { mountSheetsRoutes } from './sheets.js';
+import { mountChecklistsRoutes } from './checklists.js';
+import { mountMnemoraRoutes } from './mnemora.js';
+import { mountOutlookRoutes } from './outlook.js';
+import { mountDevicesRoutes } from './devices.js';
+import { mountPrefsRoutes } from './prefs.js';
+import { mountVaultApprovalRoutes } from './vault-approvals.js';
 import { PatchError, readPatches } from './patches.js';
 import { readSessions, deleteSession, resumeSession, startSession, SessionsError } from './sessions.js';
 import { AgentsSyncError, loadAgentsSyncConfig, readAgentsSync, runAgentsSync } from './agents-sync.js';
@@ -132,7 +166,12 @@ process.on('unhandledRejection', (reason) => {
 /** health answers are reused briefly so auto-refresh does not hammer backends
  *  that spawn processes (youtube runs a process list on every probe). an
  *  explicit refresh bypasses the cache with ?fresh=1. */
-const HEALTH_TTL_MS = 15_000;
+// 60s: a sections fetch re-probes every status collector behind
+// this cache (account-pool helpers ssh to the laptop), so the ttl
+// is the floor on that egress while a tab is open. down sections
+// re-probe at 30s -- faster than up, without the old 5s hammering
+// of collectors that are down because the laptop is off.
+const HEALTH_TTL_MS = 60_000;
 const EMBED_TIMEOUT_MS = 120_000; // mail deletes can legitimately take ~90s
 const STATE_COMPAT_TIMEOUT_MS = 30_000;
 
@@ -169,7 +208,13 @@ const inFlightProbes = new Map<string, Promise<SectionHealth>>();
 async function probeAndCache(def: SectionDef): Promise<SectionHealth> {
   let inFlight = inFlightProbes.get(def.id);
   if (!inFlight) {
-    inFlight = (def.kind === 'status' ? probeStatus(def) : probeSection(def, config.bases.get(def.id) ?? null))
+    // a section with a collector in status.ts is read from its own state
+    // (files, engine, db) whatever its manifest kind -- a native section
+    // has no SECTION_*_BASE to probe, and probing it anyway reports a
+    // working tab down. anything without a collector gets the url probe.
+    inFlight = (def.kind === 'status' || hasStatusCollector(def.id)
+      ? probeStatus(def)
+      : probeSection(def, config.bases.get(def.id) ?? null))
       .then((res) => {
         healthCache.set(def.id, res);
         return res;
@@ -202,7 +247,7 @@ async function healthFor(id: string, fresh: boolean): Promise<SectionHealth | nu
   const cached = healthCache.get(id);
   if (cached) {
     const age = Date.now() - Date.parse(cached.checkedAt);
-    const ttl = cached.up ? HEALTH_TTL_MS : 5_000;
+    const ttl = cached.up ? HEALTH_TTL_MS : 30_000;
     if (!fresh && age < ttl) return cached;
     if (!fresh && cached.up) {
       void probeAndCache(def);
@@ -213,8 +258,12 @@ async function healthFor(id: string, fresh: boolean): Promise<SectionHealth | nu
   return probeAndCache(def);
 }
 
-/** A composite is up only when every child is, and its detail names whichever
- *  are not -- so one glance at the tab answers "which workflow broke". The
+/** A composite is up when every REQUIRED child is, and its detail names
+ *  whichever are not -- so one glance at the tab answers "which workflow
+ *  broke". A DEFERRED child (manifest `deferred: true`) never drags the
+ *  parent down: the operator chose to leave that workflow unset up, so
+ *  its own chip stays honestly red while the parent reports up, with the
+ *  deferred one named in the detail so the state is never hidden. The
  *  children keep their own cached results, so aggregating costs nothing. */
 async function compositeHealth(
   def: SectionDef,
@@ -225,14 +274,26 @@ async function compositeHealth(
   const reports = (await Promise.all(kids.map((k) => healthFor(k.id, fresh)))).filter(
     (h): h is SectionHealth => h !== null,
   );
-  const down = reports.filter((h) => !h.up);
+  const byId = new Map(reports.map((h) => [h.id, h]));
+  const required = kids.filter((k) => k.deferred !== true);
+  const deferred = kids.filter((k) => k.deferred === true);
+  const downRequired = required
+    .map((k) => byId.get(k.id))
+    .filter((h): h is SectionHealth => h !== undefined && !h.up);
+  const downDeferred = deferred
+    .map((k) => byId.get(k.id))
+    .filter((h): h is SectionHealth => h !== undefined && !h.up);
 
-  if (down.length === 0) {
+  if (downRequired.length === 0) {
     return {
       id: def.id,
       up: true,
       checkedAt,
-      detail: `${def.id}: all ${reports.length} workflows up (${kids.map((k) => k.label).join(', ')})`,
+      detail:
+        `${def.id}: all ${required.length} workflows up (${required.map((k) => k.label).join(', ')})` +
+        (downDeferred.length > 0
+          ? ` -- ${downDeferred.length} deferred: ${downDeferred.map((h) => h.detail).join('; ')}`
+          : ''),
     };
   }
 
@@ -240,7 +301,7 @@ async function compositeHealth(
     id: def.id,
     up: false,
     checkedAt,
-    detail: `${def.id}: ${down.length} of ${reports.length} workflows down --\n${down
+    detail: `${def.id}: ${downRequired.length} of ${required.length} workflows down --\n${downRequired
       .map((h) => `  ${h.detail}`)
       .join('\n')}`,
   };
@@ -322,6 +383,7 @@ async function passthrough(
   timeoutMs: number,
   onFailTitle: string,
   embedPrefix?: string,
+  fetchImpl?: typeof fetch,
 ): Promise<void> {
   try {
     const result = await proxy({
@@ -331,6 +393,7 @@ async function passthrough(
       body: await readBody(req),
       timeoutMs,
       embedPrefix,
+      fetchImpl,
     });
     send(res, result.status, result.headers, result.body);
   } catch (err) {
@@ -339,13 +402,43 @@ async function passthrough(
   }
 }
 
+const NON_WORKSTATION_RE = /^(wopr|lumen-|cue-|muse|xiaomi|android|pixel|samsung)/i;
+
+/** Pick the requested Tailnet device (?device=<id>) or the first online
+ *  workstation with SSH configured. Zero hardcoded tab IDs or device names. */
+async function pickOnlineWorkstation(requestedId?: string) {
+  if (requestedId && requestedId.trim()) {
+    const dev = await getDevice(requestedId.trim());
+    if (!dev) {
+      throw new SshError(`device '${requestedId.trim()}' not found on the tailnet`);
+    }
+    if (dev.online === false) {
+      throw new SshError(`device '${dev.name}' is offline`);
+    }
+    if (!dev.tailscaleIp || !dev.sshUser) {
+      throw new SshError(`device '${dev.name}' has no tailnet ip or ssh user configured`);
+    }
+    return dev;
+  }
+  const { devices } = await listDevices();
+  const candidates = devices.filter(
+    (d) => d.online === true && Boolean(d.tailscaleIp) && Boolean(d.sshUser) && !NON_WORKSTATION_RE.test(d.name),
+  );
+  if (candidates.length === 0) {
+    throw new SshError('no online tailnet workstation with ssh available');
+  }
+  return candidates[0]!;
+}
+
 // ---- the two gates every state-changing route shares -----------------------
 // these routes act on THIS machine (they run a helper, pop a window, swap an
 // account), so they are POST-only and same-origin unless ALLOWED_ORIGINS says
 // otherwise. both return true when they answered, so the caller just `return`s.
 
-/** true when the caller must stop: a non-POST request has been answered. */
-function requirePost(req: IncomingMessage, res: ServerResponse, route: string, what: string): boolean {
+/** true when the caller must stop: a non-POST request has been answered.
+ *  exported for the vault-approval mount, which shares this gate instead of
+ *  duplicating it. */
+export function requirePost(req: IncomingMessage, res: ServerResponse, route: string, what: string): boolean {
   if ((req.method ?? 'GET') === 'POST') return false;
   json(res, 405, {
     ok: false,
@@ -356,8 +449,9 @@ function requirePost(req: IncomingMessage, res: ServerResponse, route: string, w
 }
 
 /** true when the caller must stop: a page from another origin has been refused.
- *  no origin header at all (a curl, a same-origin fetch) is not a foreign page. */
-function rejectForeignOrigin(req: IncomingMessage, res: ServerResponse, verb: string): boolean {
+ *  no origin header at all (a curl, a same-origin fetch) is not a foreign page.
+ *  exported for the vault-approval mount, which shares this gate. */
+export function rejectForeignOrigin(req: IncomingMessage, res: ServerResponse, verb: string): boolean {
   const origin = req.headers.origin;
   const sameHost = origin ? new URL(origin).host === (req.headers.host ?? '') : true;
   if (origin && !sameHost && !config.allowedOrigins.includes(origin)) {
@@ -628,6 +722,53 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   const path = url.pathname;
   const method = req.method ?? 'GET';
 
+  // ---- phase 2: auth gate + ported mounts --------------------------------
+  // auth routes first (login/callback/logout/session are public), then the
+  // gate: everything else -- all routes incl. GETs and /embed/* -- needs a
+  // session or the machine bearer. preflight already returned above, so an
+  // OPTIONS probe never 401s.
+  if (await mountAuthRoutes(req, res)) return;
+  if (!(await requireAuth(req, res))) return;
+
+  if (path === '/api/events' && method === 'GET') {
+    handleLiveEvents(req, res);
+    return;
+  }
+
+  if (method === 'POST' && path.startsWith('/api/')) {
+    res.on('finish', () => {
+      if (res.statusCode < 400) {
+        const topic = path.split('/')[2] || 'health';
+        publishLiveEvent(topic);
+        if (topic !== 'health') publishLiveEvent('health');
+      }
+    });
+  }
+
+  // engine passthrough first: /health + /pubsub are public (isPublicPath)
+  // and proxied to the engine running beside the api in the same
+  // deployment -- Render's health check + Google's Pub/Sub push land here.
+  if (await mountEnginePassthroughRoutes(req, res)) return;
+  // ported Wopr tabs (each mount returns false fast for non-matching paths).
+  // createdBy is the session email for the api-key audit label; the machine
+  // bearer has no email, so it falls back to the truthful 'shell'.
+  if (await mountMailRoutes(req, res)) return;
+  if (await mountEnrollRoutes(req, res)) return;
+  if (await mountPulseRoutes(req, res)) return;
+  const sessionAuth = await authenticate(req);
+  const sessionEmail = sessionAuth.kind === 'session' ? sessionAuth.session.email : undefined;
+  if (await mountApikeysRoutes(req, res, { createdBy: sessionEmail })) return;
+  if (await mountSheetsRoutes(req, res, path)) return;
+  if (await mountChecklistsRoutes(req, res, path)) return;
+  if (await mountMnemoraRoutes(req, res, path)) return;
+  if (await mountOutlookRoutes(req, res, path)) return;
+  if (await mountDevicesRoutes(req, res, path)) return;
+  if (await mountPrefsRoutes(req, res, path)) return;
+  // vault unlock approvals (relay model): the queue the engine owns, proxied
+  // for the shell. the mount is origin-gated + POST-only on its approval
+  // routes; the session email rides along as approvedBy.
+  if (await mountVaultApprovalRoutes(req, res, { sessionEmail, requirePost, rejectForeignOrigin })) return;
+
   // ---- api ---------------------------------------------------------------
   if (path === '/api/health') {
     json(res, 200, { ok: true, service: 'monitor-api', startedAt, sections: SECTIONS.length, envFile: config.envFile });
@@ -672,11 +813,19 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     }
     const file = config.logs.get(id) ?? null;
     if (!file) {
-      json(res, 501, {
-        ok: false,
-        error: `${logEnvName(id)} is not set in ${config.envFile}, so ${id} has no log file to tail`,
-        fix: `set ${logEnvName(id)} to the log this workflow writes (its launcher's redirect target), then restart the api`,
-      });
+      try {
+        const dev = await pickOnlineWorkstation(url.searchParams.get('device') ?? undefined);
+        const options = parseTailParams(url.searchParams);
+        const remote = await readRemoteSectionLog(dev, logEnvName(id), procEnvName(id), options.since);
+        json(res, 200, { ok: true, id, device: dev.name, ...remote });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        json(res, 502, {
+          ok: false,
+          error: `${logEnvName(id)} is not set locally in ${config.envFile}, and remote workstation lookup failed: ${msg}`,
+          fix: `ensure an online tailnet workstation has ${logEnvName(id)} set in its monitor/apps/api/.env, or pass ?device=<name>`,
+        });
+      }
       return;
     }
     try {
@@ -950,14 +1099,131 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return;
   }
 
+  if (path === '/api/minimax/devices' && method === 'GET') {
+    try {
+      const payload = await listDevices();
+      const nonWorkstation = /^(wopr|lumen-|cue-|muse|xiaomi|android|pixel|samsung)/i;
+      const targets = payload.devices.filter((d) => Boolean(d.sshUser) && !nonWorkstation.test(d.name));
+      const ps = [
+        `$ErrorActionPreference = 'Stop'`,
+        `$ProgressPreference = 'SilentlyContinue'`,
+        `$exe1 = Join-Path $env:LOCALAPPDATA 'Programs\\MiniMax Code\\MiniMax Code.exe'`,
+        `$exe2 = Join-Path $env:LOCALAPPDATA 'minimax-code\\MiniMax Code.exe'`,
+        `$mmDir = Join-Path $env:USERPROFILE '.minimax'`,
+        `$installed = (Test-Path -LiteralPath $exe1) -or (Test-Path -LiteralPath $exe2) -or (Test-Path -LiteralPath $mmDir)`,
+        `$running = [bool](Get-Process -Name '*MiniMax*' -ErrorAction SilentlyContinue)`,
+        `$email = ''`,
+        `$gen = ''`,
+        `$authRoot = Join-Path $mmDir 'auth'`,
+        `if (Test-Path -LiteralPath $authRoot) {`,
+        `  $sf = Get-ChildItem -LiteralPath $authRoot -Filter 'auth-state.json' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1`,
+        `  if ($sf) {`,
+        `    try {`,
+        `      $sj = Get-Content -Raw $sf.FullName | ConvertFrom-Json`,
+        `      if ($null -ne $sj.generation) { $gen = [string]$sj.generation }`,
+        `    } catch {}`,
+        `  }`,
+        `}`,
+        `Write-Output ("MM|" + [int]$installed + "|" + [int]$running + "|" + $email + "|" + $gen)`,
+      ].join('\n');
+
+      const cloudReport = minimaxHelperConfigured() ? null : await readMinimaxCloud(false).catch(() => null);
+      const devices = await Promise.all(
+        targets.map(async (d) => {
+          if (!d.tailscaleIp || !d.sshUser || d.online !== true) {
+            return {
+              id: d.id,
+              name: d.name,
+              ip: d.tailscaleIp,
+              online: false,
+              installed: null as boolean | null,
+              appRunning: false,
+              liveEmail: null as string | null,
+              detail: 'offline on tailnet',
+            };
+          }
+          try {
+            const out = await runPowerShell({ host: d.tailscaleIp, username: d.sshUser }, ps, 12_000);
+            const line = out.stdout
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .find((l) => l.startsWith('MM|'));
+            if (!line) {
+              return {
+                id: d.id,
+                name: d.name,
+                ip: d.tailscaleIp,
+                online: true,
+                installed: null as boolean | null,
+                appRunning: false,
+                liveEmail: null as string | null,
+                detail: (out.stderr || out.stdout || `exit ${out.code}`).trim().slice(0, 120),
+              };
+            }
+            const [, instStr, runStr, emailStr, genStr] = line.split('|');
+            const installed = instStr === '1';
+            const appRunning = runStr === '1';
+            const genNum = genStr && /^\d+$/.test(genStr.trim()) ? Number(genStr.trim()) : null;
+            let liveEmail = emailStr?.trim() || null;
+            if (!liveEmail && installed && cloudReport) {
+              const matchedByGen = genNum !== null
+                ? cloudReport.profiles.find((p) => p.generation === genNum)
+                : null;
+              liveEmail = matchedByGen?.email ?? (d.name === 'laptop-main' ? cloudReport.live.email : null);
+            }
+            return {
+              id: d.id,
+              name: d.name,
+              ip: d.tailscaleIp,
+              online: true,
+              installed,
+              appRunning,
+              liveEmail,
+              detail: installed
+                ? `${appRunning ? 'app running' : 'app stopped'}${liveEmail ? ` · ${liveEmail}` : ''}`
+                : 'not installed',
+            };
+          } catch (err) {
+            return {
+              id: d.id,
+              name: d.name,
+              ip: d.tailscaleIp,
+              online: true,
+              installed: null as boolean | null,
+              appRunning: false,
+              liveEmail: null as string | null,
+              detail: err instanceof Error ? err.message.slice(0, 120) : String(err),
+            };
+          }
+        }),
+      );
+      json(res, 200, { ok: true, devices, checkedAt: new Date().toISOString() });
+    } catch (err) {
+      json(res, 502, {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        fix: 'check tailnet status on the devices tab',
+      });
+    }
+    return;
+  }
+
   if (path === '/api/minimax/status' && method === 'GET') {
     try {
+      const fresh = url.searchParams.has('fresh');
+      const report = minimaxHelperConfigured()
+        ? await readMinimax(fresh)
+        : await readMinimaxCloud(fresh);
       json(res, 200, {
         ok: true,
-        ...(await readMinimax(url.searchParams.has('fresh'))),
-        loginHelperRunning: loginInProgress(),
+        ...report,
+        loginHelperRunning: minimaxHelperConfigured() ? loginInProgress() : cloudLoginInProgress(),
       });
     } catch (err) {
+      if (err instanceof DbUnavailableError) {
+        json(res, 503, { ok: false, error: err.message, fix: DATABASE_URL_FIX });
+        return;
+      }
       if (!(err instanceof MinimaxError)) throw err;
       json(res, 502, { ok: false, error: err.message, fix: err.hint });
     }
@@ -965,12 +1231,28 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
 
   // daily check-in: reads every profile's sign-in panel. Not a cheap GET -- a
-  // lapsed profile's token is rotated to read it -- so minimax.ts single-flights
-  // it with the actions and caches it for minutes; ?fresh=1 forces a re-read.
+  // lapsed profile's token is rotated to read it -- so both readers
+  // single-flight it with the actions and cache it for minutes;
+  // ?fresh=1 forces a re-read. Two readers, one route: the laptop runs
+  // the helper (minimax.ts), the cloud runs the DB runner
+  // (minimax-cloud.ts) -- the helper env var is the switch, and the
+  // laptop path never touches a cloud-owned chain.
   if (path === '/api/minimax/signin' && method === 'GET') {
     try {
-      json(res, 200, { ok: true, ...(await readMinimaxSignin(url.searchParams.has('fresh'))) });
+      const fresh = url.searchParams.has('fresh');
+      const report = minimaxHelperConfigured()
+        ? await readMinimaxSignin(fresh)
+        : await readMinimaxSigninCloud(fresh, {
+            onLiveLapsed: async (email) => {
+              await renewLiveAccount(email);
+            },
+          });
+      json(res, 200, { ok: true, ...report });
     } catch (err) {
+      if (err instanceof DbUnavailableError) {
+        json(res, 503, { ok: false, error: err.message, fix: DATABASE_URL_FIX });
+        return;
+      }
       if (!(err instanceof MinimaxError)) throw err;
       json(res, 502, { ok: false, error: err.message, fix: err.hint });
     }
@@ -979,12 +1261,352 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   // claim today's check-in reward for one account. A repeat claim is a safe
   // no-op: MiniMax answers claim_result 2 and the helper reports alreadyClaimed.
+  // The router asks the DB who owns this chain first: a cloud row claims
+  // through the Linux runner, a laptop-only row is refused loudly (the
+  // cloud stores no token for the live account), and no row at all falls
+  // through to the helper path -- which is how the laptop still claims
+  // accounts that were never imported. A dead database must not break
+  // the laptop path, so when the helper IS configured a DB failure also
+  // falls through; on the cloud (no helper) it answers the 503 directly.
+  // A LIVE row claims through the live claim (minimax-live.ts): it syncs
+  // the head from the laptop first, claims, then writes the new head
+  // back into the laptop files -- a plain claim would rotate the db
+  // head and leave the running app on a spent token.
   if (path === '/api/minimax/signin-claim') {
     if (requirePost(req, res, '/api/minimax/signin-claim', 'claiming a MiniMax daily check-in')) return;
     if (rejectForeignOrigin(req, res, 'claim a MiniMax daily check-in')) return;
     try {
-      json(res, 200, await claimMinimaxSignin(await readEmail(req)));
+      const rawBody = await readBody(req);
+      let email: string | undefined;
+      let deviceId: string | undefined;
+      if (rawBody) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(rawBody.toString('utf8')) as unknown;
+        } catch (err) {
+          throw new MinimaxError(
+            `the account action sent a body that is not json -- ${(err as Error).message}`,
+            'the panel posts {"email":"<account email>","deviceId":"<tailnet device id>"}',
+          );
+        }
+        if (parsed && typeof parsed === 'object') {
+          const obj = parsed as Record<string, unknown>;
+          if (typeof obj['email'] === 'string') email = obj['email'];
+          if (typeof obj['deviceId'] === 'string') deviceId = obj['deviceId'].trim();
+        }
+      }
+
+      if (deviceId === 'cloud') {
+        json(res, 400, {
+          ok: false,
+          error: 'claiming from the cloud server is disabled to avoid shared datacenter IP correlation',
+          fix: 'select an online Tailnet device (e.g. laptop-main) from the device dropdown.',
+        });
+        return;
+      }
+
+      let deviceFetch: typeof fetch | undefined;
+      if (deviceId) {
+        const dev = await getDevice(deviceId);
+        if (!dev) {
+          json(res, 400, {
+            ok: false,
+            error: `device "${deviceId}" is not on the tailnet`,
+            fix: 'select an online Tailnet device from the dropdown.',
+          });
+          return;
+        }
+        if (dev.online === false) {
+          json(res, 502, {
+            ok: false,
+            error: `${dev.name} is offline on the tailnet`,
+            fix: 'turn on the device (with Tailscale + SSH running) or pick another online device.',
+          });
+          return;
+        }
+        deviceFetch = createDeviceFetch(dev);
+      }
+
+      let owner: 'cloud' | 'laptop' | null = null;
+      let isLive = false;
+      try {
+        owner = email ? await findCloudAccountOwner(email) : null;
+        if (owner === 'cloud' && email) {
+          const row = await getCloudAccount(email);
+          isLive = row?.isLive === true;
+        }
+      } catch (err) {
+        if (!(err instanceof DbUnavailableError)) throw err;
+        if (!minimaxHelperConfigured()) {
+          json(res, 503, { ok: false, error: err.message, fix: DATABASE_URL_FIX });
+          return;
+        }
+        // laptop: the database is down, but the helper path below still works.
+      }
+      if (owner === 'laptop') {
+        json(res, 502, {
+          ok: false,
+          error: `${email} is the sign-in MiniMax Code is holding on the laptop -- the cloud stores no token for it`,
+          fix: 'sync the live head into the db once (POST /api/minimax/live-sync), then claim it from the cloud.',
+        });
+        return;
+      }
+      if (isLive) {
+        await waitForSwitch();
+        json(res, 200, await claimLiveAccount(email, deviceFetch ? { fetchFn: deviceFetch } : {}));
+        return;
+      }
+      json(
+        res,
+        200,
+        owner === 'cloud'
+          ? await claimMinimaxSigninCloud(email, deviceFetch ? { fetchFn: deviceFetch } : {})
+          : await claimMinimaxSignin(email),
+      );
     } catch (err) {
+      if (err instanceof DbUnavailableError) {
+        json(res, 503, { ok: false, error: err.message, fix: DATABASE_URL_FIX });
+        return;
+      }
+      if (err instanceof SshError) {
+        json(res, 502, { ok: false, error: err.message, fix: 'check Tailscale + OpenSSH on the selected device' });
+        return;
+      }
+      if (!(err instanceof MinimaxError)) throw err;
+      json(res, 502, { ok: false, error: err.message, fix: err.hint });
+    }
+    return;
+  }
+
+  // batch daily check-in for agents/cron: claims all non-claimed accounts in one request.
+  if (path === '/api/minimax/signin-claim-all') {
+    if (requirePost(req, res, '/api/minimax/signin-claim-all', 'claiming all MiniMax daily check-ins')) return;
+    if (rejectForeignOrigin(req, res, 'claim all MiniMax daily check-ins')) return;
+    try {
+      const rawBody = await readBody(req);
+      let deviceId: string | undefined;
+      let fresh = true;
+      if (rawBody) {
+        const parsed = JSON.parse(rawBody.toString('utf8')) as unknown;
+        if (parsed && typeof parsed === 'object') {
+          const obj = parsed as Record<string, unknown>;
+          if (typeof obj['deviceId'] === 'string') deviceId = obj['deviceId'].trim();
+          if (typeof obj['fresh'] === 'boolean') fresh = obj['fresh'];
+        }
+      }
+
+      if (deviceId === 'cloud') {
+        json(res, 400, {
+          ok: false,
+          error: 'claiming from the cloud server is disabled to avoid shared datacenter IP correlation',
+          fix: 'omit deviceId to auto-select an online Tailnet workstation, or pass e.g. "laptop-main".',
+        });
+        return;
+      }
+
+      const helperMode = minimaxHelperConfigured();
+      let resolvedDeviceId = deviceId || null;
+      let deviceFetch: typeof fetch | undefined;
+      if (!helperMode) {
+        const allDevices = await listDevices();
+        const nonWorkstation = /^(wopr|lumen-|cue-|muse|xiaomi|android|pixel|samsung)/i;
+        const dev = deviceId
+          ? allDevices.devices.find((d) => d.id === deviceId || d.name === deviceId)
+          : allDevices.devices.find((d) => Boolean(d.sshUser) && d.online === true && !nonWorkstation.test(d.name));
+        if (!dev) {
+          json(res, deviceId ? 400 : 502, {
+            ok: false,
+            error: deviceId ? `device "${deviceId}" is not on the tailnet` : 'no online Tailnet workstation found',
+            fix: 'turn on a Tailnet workstation (with Tailscale + SSH running) and retry.',
+          });
+          return;
+        }
+        if (dev.online === false) {
+          json(res, 502, {
+            ok: false,
+            error: `${dev.name} is offline on the tailnet`,
+            fix: 'turn on the device (with Tailscale + SSH running) or pick another online device.',
+          });
+          return;
+        }
+        resolvedDeviceId = dev.id;
+        deviceFetch = createDeviceFetch(dev);
+      }
+
+      const report = helperMode
+        ? await readMinimaxSignin(fresh)
+        : await readMinimaxSigninCloud(fresh);
+      const targets = report.rows.filter((r) => r.status !== 'claimed');
+
+      let claimedCount = 0;
+      let alreadyCount = 0;
+      let failedCount = 0;
+      let pointsAdded = 0;
+      const results: Array<{
+        email: string;
+        status: 'claimed' | 'already-claimed' | 'failed';
+        points?: number | null;
+        dayNo?: number | null;
+        message?: string;
+        error?: string;
+      }> = [];
+
+      for (const row of targets) {
+        try {
+          let outcome: Awaited<ReturnType<typeof claimMinimaxSigninCloud>>;
+          if (helperMode) {
+            outcome = await claimMinimaxSignin(row.email);
+          } else {
+            const acc = await getCloudAccount(row.email);
+            if (acc?.owner === 'laptop') {
+              throw new MinimaxError(
+                `${row.email} is laptop-owned -- sync live head first`,
+                'run POST /api/minimax/live-sync first',
+              );
+            }
+            if (acc?.isLive) {
+              await waitForSwitch();
+              outcome = await claimLiveAccount(row.email, deviceFetch ? { fetchFn: deviceFetch } : {});
+            } else {
+              outcome = await claimMinimaxSigninCloud(row.email, deviceFetch ? { fetchFn: deviceFetch } : {});
+            }
+          }
+          if (outcome.alreadyClaimed) {
+            alreadyCount += 1;
+            results.push({
+              email: row.email,
+              status: 'already-claimed',
+              points: outcome.points ?? null,
+              dayNo: outcome.dayNo ?? null,
+              message: outcome.message,
+            });
+          } else {
+            claimedCount += 1;
+            pointsAdded += outcome.points ?? 0;
+            results.push({
+              email: row.email,
+              status: 'claimed',
+              points: outcome.points ?? null,
+              dayNo: outcome.dayNo ?? null,
+              message: outcome.message,
+            });
+          }
+        } catch (err) {
+          failedCount += 1;
+          results.push({
+            email: row.email,
+            status: 'failed',
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+
+      if (claimedCount > 0) {
+        if (helperMode) {
+          await readMinimaxSignin(true).catch(() => null);
+        } else {
+          await readMinimaxSigninCloud(true).catch(() => null);
+        }
+      }
+
+      json(res, 200, {
+        ok: true,
+        deviceId: resolvedDeviceId,
+        total: report.rows.length,
+        attempted: targets.length,
+        claimedCount,
+        alreadyCount,
+        failedCount,
+        pointsAdded,
+        results,
+      });
+    } catch (err) {
+      if (err instanceof DbUnavailableError) {
+        json(res, 503, { ok: false, error: err.message, fix: DATABASE_URL_FIX });
+        return;
+      }
+      if (err instanceof SshError) {
+        json(res, 502, { ok: false, error: err.message, fix: 'check Tailscale + OpenSSH on the selected device' });
+        return;
+      }
+      if (!(err instanceof MinimaxError)) throw err;
+      json(res, 502, { ok: false, error: err.message, fix: err.hint });
+    }
+    return;
+  }
+
+  // switch the LIVE account from the cloud: banks the outgoing head
+  // into the db first, renews the target when lapsed, flips is_live,
+  // then installs the target chain into the laptop's live files over
+  // ssh and verifies the app picks it up (minimax-live.ts). the old
+  // /api/minimax/use route below is the laptop helper's switch, for
+  // accounts that were never imported.
+  if (path === '/api/minimax/switch-live') {
+    if (requirePost(req, res, '/api/minimax/switch-live', 'switching the live MiniMax account from the cloud')) return;
+    if (rejectForeignOrigin(req, res, 'switch the live MiniMax account')) return;
+    try {
+      json(res, 200, await switchLiveAccount(await readEmail(req)));
+    } catch (err) {
+      if (err instanceof DbUnavailableError) {
+        json(res, 503, { ok: false, error: err.message, fix: DATABASE_URL_FIX });
+        return;
+      }
+      if (!(err instanceof MinimaxError)) throw err;
+      json(res, 502, { ok: false, error: err.message, fix: err.hint });
+    }
+    return;
+  }
+
+  // one-time live-head sync: capture the laptop's live chain into the
+  // db (owner='cloud', is_live=true). no rotation happens -- the head
+  // is copied as-is. the store's guard refuses when the db head is
+  // newer or belongs to another chain, and then nothing is overwritten.
+  if (path === '/api/minimax/live-sync') {
+    if (requirePost(req, res, '/api/minimax/live-sync', 'syncing the live MiniMax head into the db')) return;
+    if (rejectForeignOrigin(req, res, 'sync the live MiniMax head')) return;
+    try {
+      const synced = await syncLiveHeadToDb();
+      json(res, 200, { ok: true, ...synced, message: `synced the live head for ${synced.email} (generation ${synced.generation}) into the db -- the live account is cloud-owned now.` });
+    } catch (err) {
+      if (err instanceof DbUnavailableError) {
+        json(res, 503, { ok: false, error: err.message, fix: DATABASE_URL_FIX });
+        return;
+      }
+      if (!(err instanceof MinimaxError)) throw err;
+      json(res, 502, { ok: false, error: err.message, fix: err.hint });
+    }
+    return;
+  }
+
+  // which account is live right now, from the db (is_live) and the
+  // laptop's own current.json -- the two must agree, and when they do
+  // not the detail says so instead of picking one.
+  if (path === '/api/minimax/live' && method === 'GET') {
+    try {
+      const row = await getLiveAccount();
+      const files = await liveFilesFor();
+      const snap = await files.readLive();
+      const agree = row?.email === snap.currentProfile;
+      json(res, 200, {
+        ok: true,
+        liveEmail: row?.email ?? null,
+        laptopProfile: snap.currentProfile,
+        agree,
+        signedIn: snap.signedIn,
+        torn: snap.torn,
+        generation: snap.generation,
+        detail: !row
+          ? 'no live row in the db yet -- sync the live head once (POST /api/minimax/live-sync).'
+          : !agree
+            ? `the db says the live account is ${row.email}, but the laptop says ${snap.currentProfile ?? 'none'} -- sync the live head once (POST /api/minimax/live-sync) before switching.`
+            : `${row.email} is live on the laptop and in the db.`,
+      });
+    } catch (err) {
+      if (err instanceof DbUnavailableError) {
+        json(res, 503, { ok: false, error: err.message, fix: DATABASE_URL_FIX });
+        return;
+      }
       if (!(err instanceof MinimaxError)) throw err;
       json(res, 502, { ok: false, error: err.message, fix: err.hint });
     }
@@ -1013,8 +1635,45 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (requirePost(req, res, '/api/minimax/refresh', 'renewing a MiniMax token')) return;
     if (rejectForeignOrigin(req, res, 'renew a MiniMax token')) return;
     try {
-      json(res, 200, await refreshAccount(await readEmail(req)));
+      const email = await readEmail(req);
+      if (minimaxHelperConfigured()) {
+        json(res, 200, await refreshAccount(email));
+        return;
+      }
+      if (!email || !email.trim()) {
+        throw new MinimaxError('renewing a MiniMax token needs an account email', 'pass {"email":"<account email>"}');
+      }
+      const acc = await getCloudAccount(email);
+      if (!acc) {
+        throw new MinimaxError(`${email} is not in minimax_accounts`, 'import the profile first.');
+      }
+      if (acc.owner === 'laptop') {
+        throw new MinimaxError(
+          `${email} is laptop-owned -- sync live head first`,
+          'run POST /api/minimax/live-sync first',
+        );
+      }
+      if (acc.isLive) {
+        json(res, 200, await renewLiveAccount(email));
+      } else {
+        const renewed = await renewCloudCredential(email);
+        json(res, 200, {
+          ok: true,
+          action: 'refreshed',
+          profile: email,
+          generation: renewed.generation,
+          message: `renewed ${email} (generation ${renewed.generation}).`,
+        });
+      }
     } catch (err) {
+      if (err instanceof DbUnavailableError) {
+        json(res, 503, { ok: false, error: err.message, fix: DATABASE_URL_FIX });
+        return;
+      }
+      if (err instanceof SshError) {
+        json(res, 502, { ok: false, error: err.message, fix: 'check Tailscale + OpenSSH on laptop-main' });
+        return;
+      }
       if (!(err instanceof MinimaxError)) throw err;
       json(res, 502, { ok: false, error: err.message, fix: err.hint });
     }
@@ -1046,7 +1705,21 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (requirePost(req, res, '/api/minimax/login', 'adding a MiniMax account')) return;
     if (rejectForeignOrigin(req, res, 'start a MiniMax sign-in')) return;
     try {
-      json(res, 202, { ok: true, ...(await startLogin(await readEmail(req))) });
+      const email = await readEmail(req);
+      if (minimaxHelperConfigured()) {
+        json(res, 202, { ok: true, ...(await startLogin(email)) });
+      } else {
+        const result = await startCloudLogin(email, async (_em, cred, gen) => {
+          const files = await liveFilesFor();
+          await files.acquireLock();
+          try {
+            await files.installLive(cred, gen);
+          } finally {
+            await files.releaseLock().catch(() => undefined);
+          }
+        });
+        json(res, 202, { ok: true, ...result });
+      }
     } catch (err) {
       if (!(err instanceof MinimaxError)) throw err;
       json(res, 502, { ok: false, error: err.message, fix: err.hint });
@@ -1062,7 +1735,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     if (requirePost(req, res, '/api/minimax/cancel-login', 'cancelling a MiniMax sign-in request')) return;
     if (rejectForeignOrigin(req, res, 'cancel a MiniMax sign-in request')) return;
     try {
-      json(res, 200, await cancelLogin());
+      json(res, 200, minimaxHelperConfigured() ? await cancelLogin() : await cancelCloudLogin());
     } catch (err) {
       if (!(err instanceof MinimaxError)) throw err;
       json(res, 502, { ok: false, error: err.message, fix: err.hint });
@@ -2034,7 +2707,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   // deployments: vercel & render cloud fleets
   if (path === '/api/vercel/usage' && method === 'GET') {
     try {
-      json(res, 200, await readVercel(url.searchParams.has('fresh')));
+      json(res, 200, { ...(await readVercel(url.searchParams.has('fresh'))), ok: true });
     } catch (err) {
       if (!(err instanceof DeploymentsError)) throw err;
       json(res, 502, { ok: false, error: err.message, fix: err.hint });
@@ -2044,7 +2717,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   if (path === '/api/render/usage' && method === 'GET') {
     try {
-      json(res, 200, await readRender(url.searchParams.has('fresh')));
+      json(res, 200, { ...(await readRender(url.searchParams.has('fresh'))), ok: true });
     } catch (err) {
       if (!(err instanceof DeploymentsError)) throw err;
       json(res, 502, { ok: false, error: err.message, fix: err.hint });
@@ -2105,28 +2778,56 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       );
       return;
     }
-    const base = config.bases.get(def.id);
-    if (!base) {
-      html(
-        res,
-        502,
-        errorPage(
-          `${def.id} not configured`,
-          `${baseEnvName(def.id)} is not set in ${config.envFile}\n\nset it to the section's base url, then reload.`,
-          502,
-        ),
-      );
-      return;
-    }
     // the mount must end in "/" or the framed page's own relative references
     // resolve one level too high (/embed/state instead of /embed/<id>/state).
     // redirecting to the canonical form keeps that invariant instead of
     // serving a document that 404s its own assets.
     if (!match[2]) {
-      send(res, 307, { location: `${path}/` }, '');
+      send(res, 307, { location: `${path}/${url.search}` }, '');
       return;
     }
     const rest = match[2];
+    const base = config.bases.get(def.id);
+    if (!base) {
+      try {
+        const dev = await pickOnlineWorkstation(url.searchParams.get('device') ?? undefined);
+        const remoteBase = await readRemoteSectionBase(dev, baseEnvName(def.id));
+        if (!remoteBase) {
+          html(
+            res,
+            502,
+            errorPage(
+              `${def.id} not configured`,
+              `${baseEnvName(def.id)} is not set locally in ${config.envFile} or on ${dev.name}.\n\nset it to the section's base url on ${dev.name}, then reload.`,
+              502,
+            ),
+          );
+          return;
+        }
+        const devFetch = createDeviceFetch(dev);
+        await passthrough(
+          req,
+          res,
+          `${remoteBase}${rest}${url.search}`,
+          EMBED_TIMEOUT_MS,
+          `${def.id} unavailable on ${dev.name}`,
+          `/embed/${def.id}`,
+          devFetch,
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        html(
+          res,
+          502,
+          errorPage(
+            `${def.id} remote route failed`,
+            `${baseEnvName(def.id)} is not set locally in ${config.envFile}, and routing via tailnet workstation failed:\n${msg}`,
+            502,
+          ),
+        );
+      }
+      return;
+    }
     await passthrough(req, res, `${base}${rest}${url.search}`, EMBED_TIMEOUT_MS, `${def.id} unavailable`, `/embed/${def.id}`);
     return;
   }
@@ -2135,7 +2836,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     json(res, 404, {
       ok: false,
       error: `no such endpoint: ${path}`,
-      known: ['/api/health', '/api/sections', '/api/sections/:id/health', '/api/sections/:id/logs', '/api/proton/history', '/api/vault/status', '/api/vault/unlock', '/api/vault/sync', '/api/patches', '/api/agents-sync', '/api/agents-sync/run', '/api/github/:project', '/api/minimax/status', '/api/minimax/use', '/api/minimax/refresh', '/api/minimax/harvest', '/api/minimax/login', '/api/minimax/cancel-login', '/api/adcode/status', '/api/adcode/use', '/api/adcode/refresh', '/api/adcode/harvest', '/api/adcode/open', '/api/trae/status', '/api/trae/use', '/api/trae/refresh', '/api/trae/harvest', '/api/trae/open', '/api/antigravity/status', '/api/antigravity/use', '/api/antigravity/refresh', '/api/antigravity/harvest', '/api/antigravity/open', '/api/antigravity/usage', '/api/freebuff/status', '/api/freebuff/use', '/api/freebuff/refresh', '/api/freebuff/harvest', '/api/freebuff/open', '/api/freebuff/usage', '/api/chatgpt/status', '/api/chatgpt/use', '/api/chatgpt/refresh', '/api/chatgpt/harvest', '/api/chatgpt/forget', '/api/muse/status', '/api/muse/use', '/api/muse/capture', '/api/muse/forget', '/api/muse/relabel', '/api/muse/tab', '/api/muse/untab', '/api/muse/blank', '/api/facebook/status', '/api/facebook/use', '/api/facebook/capture', '/api/facebook/forget', '/api/facebook/tab', '/api/facebook/untab', '/api/facebook/open', '/api/facebook/close', '/api/facebook/blank', '/api/facebook/relabel', '/api/qoder/status', '/api/qoder/use', '/api/qoder/refresh', '/api/qoder/harvest', '/api/qoder/open', '/api/qoder/usage', '/api/qoder/checkin', '/api/qoder/claim', '/api/supabase/usage', '/api/neon/usage', '/api/vercel/usage', '/api/render/usage', '/api/audio/transcripts', '/api/state'],
+      known: ['/api/health', '/api/sections', '/api/sections/:id/health', '/api/sections/:id/logs', '/api/proton/history', '/api/vault/status', '/api/vault/unlock', '/api/vault/sync', '/api/vault/unlock-requests', '/api/vault/unlock-requests/:sid', '/api/vault/unlock-requests/:sid/ciphertext', '/api/vault/unlock-requests/:sid/deny', '/api/vault/engine-status', '/api/vault/login-requests', '/api/vault/login-requests/:sid', '/api/vault/login-requests/:sid/ciphertext', '/api/vault/login-requests/:sid/deny', '/api/vault/login-engine-status', '/api/patches', '/api/agents-sync', '/api/agents-sync/run', '/api/github/:project', '/api/minimax/status', '/api/minimax/signin', '/api/minimax/signin-claim', '/api/minimax/switch-live', '/api/minimax/live-sync', '/api/minimax/live', '/api/minimax/use', '/api/minimax/refresh', '/api/minimax/harvest', '/api/minimax/login', '/api/minimax/cancel-login', '/api/adcode/status', '/api/adcode/use', '/api/adcode/refresh', '/api/adcode/harvest', '/api/adcode/open', '/api/trae/status', '/api/trae/use', '/api/trae/refresh', '/api/trae/harvest', '/api/trae/open', '/api/antigravity/status', '/api/antigravity/use', '/api/antigravity/refresh', '/api/antigravity/harvest', '/api/antigravity/open', '/api/antigravity/usage', '/api/freebuff/status', '/api/freebuff/use', '/api/freebuff/refresh', '/api/freebuff/harvest', '/api/freebuff/open', '/api/freebuff/usage', '/api/chatgpt/status', '/api/chatgpt/use', '/api/chatgpt/refresh', '/api/chatgpt/harvest', '/api/chatgpt/forget', '/api/muse/status', '/api/muse/use', '/api/muse/capture', '/api/muse/forget', '/api/muse/relabel', '/api/muse/tab', '/api/muse/untab', '/api/muse/blank', '/api/facebook/status', '/api/facebook/use', '/api/facebook/capture', '/api/facebook/forget', '/api/facebook/tab', '/api/facebook/untab', '/api/facebook/open', '/api/facebook/close', '/api/facebook/blank', '/api/facebook/relabel', '/api/qoder/status', '/api/qoder/use', '/api/qoder/refresh', '/api/qoder/harvest', '/api/qoder/open', '/api/qoder/usage', '/api/qoder/checkin', '/api/qoder/claim', '/api/supabase/usage', '/api/neon/usage', '/api/vercel/usage', '/api/render/usage', '/api/audio/transcripts', '/api/state', '/api/login', '/api/login/google', '/api/auth/callback', '/api/logout', '/api/session', '/api/mail', '/api/mail/accounts', '/api/mail/thread', '/api/mail/message', '/api/mail/send', '/api/mail/modify', '/api/mail/trash', '/api/mail/untrash', '/api/mail/unsubscribe', '/api/enroll', '/api/enroll/google', '/api/enroll/microsoft', '/api/pulse/config', '/api/apikeys', '/api/apikeys/:keyId/revoke', '/api/v1/accounts', '/api/v1/mail/search', '/api/v1/mail/[id]', '/api/v1/mail/thread', '/api/v1/mail/send', '/api/v1/mail/modify', '/api/v1/mail/trash', '/api/v1/mail/untrash', '/api/v1/mail/unsubscribe', '/api/sheets', '/api/checklists', '/api/mnemora', '/api/mnemora/image/:series/:file', '/api/outlook/device-start', '/api/outlook/device-status', '/api/devices'],
     });
     return;
   }
@@ -2143,6 +2844,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   // ---- shell -------------------------------------------------------------
   if (method === 'GET' || method === 'HEAD') {
     if (site.serve(path, res)) return;
+    // SPA fallback: a route path (no file extension) is the shell itself --
+    // the client router lands it on the right tab (old Wopr URLs /mail,
+    // /overview, /pulse, /apikeys; /outlook-import). A missing asset keeps
+    // its 404 so a broken chunk fails loud instead of serving html.
+    const last = path.slice(path.lastIndexOf('/') + 1);
+    if (!last.includes('.') && site.serve('/', res)) return;
     html(res, 404, errorPage('not found', `nothing is served at ${path}`, 404));
     return;
   }

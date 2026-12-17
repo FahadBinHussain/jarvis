@@ -1,24 +1,49 @@
 # monitor cloud edition -- the deployable pieces that are not apps.
-# render reads this file for the engine; vercel deploys apps/cloud with
-# its root directory set to apps/cloud (project setting, see AGENTS.md).
+# render reads this file for the engine AND the hosted monitor shell+api:
+# one native node service runs both (scripts/render-start.mjs launches
+# the engine on :8788 internally and the api on $PORT publicly; the api
+# proxies /pubsub + /health to the engine -- see
+# apps/api/src/engine-passthrough.ts).
+#
+# why native node, not docker (changed 2026-12-05): a Docker service has
+# no buildCommand at all (Render: "You can't set a build command for
+# services that use Docker"), and a Docker build cannot see files
+# outside its build context -- the mnemora content sync copies stories/
+# (repo root) and the context was monitor/ only. a native service runs
+# its buildCommand at the repo root, so the sync works, and the build
+# chain is: buildCommand -> pnpm --filter @monitor/api build ->
+# scripts/mnemora-sync.mjs -> apps/api/src/content/mnemora.
+#
 # every secret below is sync: false -- render prompts for the value and
 # never stores it in git. placeholders only, ever.
 
 services:
   - type: web
     name: monitor-engine
-    runtime: docker
-    dockerfilePath: ./apps/engine/Dockerfile
-    dockerContext: .
-    # the free plan spins the service down when idle: pushes missed while
-    # asleep are healed by the engine's history catch-up sweep on wake.
-    # nothing is lost, it is just delayed -- see AGENTS.md.
+    runtime: node
     plan: free
     region: singapore
     healthCheckPath: /health
+    buildCommand: bash monitor/scripts/render-build.sh
+    startCommand: node monitor/scripts/render-start.mjs
     envVars:
+      - key: NODE_VERSION
+        value: '24'
       - key: NODE_ENV
         value: production
+      # the api listens on Render's injected $PORT (passed through as
+      # MONITOR_PORT by the launcher); the engine listens on :8788
+      # internally and is reached at this base.
+      - key: ENGINE_BASE_URL
+        value: http://127.0.0.1:8788
+      # the shell now lives on this host, not wopr.vercel.app: enrollment
+      # redirects + the google oauth callback land here.
+      - key: SHELL_BASE_URL
+        value: https://monitor-engine-u0h1.onrender.com
+      - key: AUTH_REDIRECT_URL
+        value: https://monitor-engine-u0h1.onrender.com/api/auth/callback
+      - key: MONITOR_ALLOWED_EMAILS
+        value: owner@example.com
       - key: DATABASE_URL
         sync: false
       - key: TOKEN_ENCRYPTION_KEY
@@ -34,4 +59,16 @@ services:
       - key: PUBSUB_VERIFICATION_TOKEN
         sync: false
       - key: ENGINE_SHARED_SECRET
+        sync: false
+      - key: AUTH_GOOGLE_ID
+        sync: false
+      - key: AUTH_GOOGLE_SECRET
+        sync: false
+      - key: MONITOR_API_TOKEN
+        sync: false
+      # bcrypt hash of the admin password (vault item
+      # monitor / MONITOR_ADMIN_PASSWORD) -- never the plaintext.
+      - key: MONITOR_ADMIN_PASSWORD_HASH
+        sync: false
+      - key: MONITOR_SESSION_SECRET
         sync: false

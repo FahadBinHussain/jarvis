@@ -27,6 +27,16 @@
  *   outcome) -- the audit trail for every key. key_id has no FK: a
  *   revoked key's rows stay readable after a hand delete of the key
  *   row (revoke is the normal path and keeps the row).
+ * - vault_unlock_requests: one row per Bitwarden unlock-approval
+ *   request (migration 0013, relay model only). the device's
+ *   ephemeral RSA-2048 public key + a 4-digit match code go in;
+ *   the operator's approval stores an opaque RSA-OAEP ciphertext
+ *   blob the engine cannot decrypt (it never holds any private
+ *   key), and the device fetches it exactly once. no master
+ *   password, no session key, no data.json on Render, ever. the
+ *   row lifecycle (status + *_at timestamps + approved_by) IS the
+ *   audit record -- there is no second audit table and no
+ *   vault_cloud_session table (Part B of the design doc is dropped).
  */
 
 import { sql } from 'drizzle-orm';
@@ -198,3 +208,88 @@ export const apiKeyAudit = pgTable(
   },
   (t) => [index('api_key_audit_key_time_idx').on(t.keyId, t.createdAt)],
 );
+
+/** vault unlock-approval requests (migration 0013) -- see the header
+ *  comment. device_key_id is the api_keys row that presented the
+ *  request (a monitor_live_... key with the vault:request scope),
+ *  never the raw key. ciphertext is the operator's approval: an
+ *  opaque RSA-OAEP blob encrypted to the device's ephemeral public
+ *  key, which this engine cannot decrypt -- it is stored only so
+ *  the device can fetch it once. a row with a ciphertext is either
+ *  approved (not yet fetched) or completed (fetched); list/get
+ *  responses never carry it (see publicVaultUnlockRequest in
+ *  ../vault-approvals.ts). */
+export const vaultUnlockRequests = pgTable(
+  'vault_unlock_requests',
+  {
+    sid: text('sid').primaryKey(),
+    deviceId: text('device_id').notNull(),
+    deviceKeyId: text('device_key_id').notNull(),
+    code: text('code').notNull(),
+    publicKey: text('public_key').notNull(),
+    host: text('host').notNull().default(''),
+    agent: text('agent').notNull().default(''),
+    model: text('model').notNull().default(''),
+    ctx: text('ctx').notNull().default(''),
+    ttlMinutes: integer('ttl_minutes').notNull().default(5),
+    status: text('status').notNull().default('pending'),
+    ciphertext: text('ciphertext'),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    approvedBy: text('approved_by'),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    deniedAt: timestamp('denied_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('vault_unlock_requests_device_pending_idx').on(t.deviceId, t.status),
+    index('vault_unlock_requests_expires_at_idx').on(t.expiresAt),
+    index('vault_unlock_requests_requested_at_idx').on(t.requestedAt),
+  ],
+);
+
+/** vault login requests (2026-12-11, migration 0014): the LOGIN
+ *  queue -- same shape as vaultUnlockRequests plus the target
+ *  email. a device that is logged out asks to log in; the operator
+ *  approves by encrypting {password, totp} in-browser to the
+ *  request's public key. see apps/engine/src/vault-login.ts. */
+export const vaultLoginRequests = pgTable(
+  'vault_login_requests',
+  {
+    sid: text('sid').primaryKey(),
+    deviceId: text('device_id').notNull(),
+    deviceKeyId: text('device_key_id').notNull(),
+    code: text('code').notNull(),
+    publicKey: text('public_key').notNull(),
+    email: text('email').notNull(),
+    host: text('host').notNull().default(''),
+    agent: text('agent').notNull().default(''),
+    model: text('model').notNull().default(''),
+    ctx: text('ctx').notNull().default(''),
+    ttlMinutes: integer('ttl_minutes').notNull().default(5),
+    status: text('status').notNull().default('pending'),
+    ciphertext: text('ciphertext'),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    approvedBy: text('approved_by'),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    deniedAt: timestamp('denied_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('vault_login_requests_device_pending_idx').on(t.deviceId, t.status),
+    index('vault_login_requests_expires_at_idx').on(t.expiresAt),
+    index('vault_login_requests_requested_at_idx').on(t.requestedAt),
+  ],
+);
+
+/** the email pin (migration 0014): the first email a deviceId ever
+ *  logged in with, recorded when its login ciphertext was fetched.
+ *  a later login request from that deviceId for a different email is
+ *  rejected at create -- see vault-login.ts. */
+export const vaultLoginDeviceEmails = pgTable('vault_login_device_emails', {
+  deviceId: text('device_id').primaryKey(),
+  email: text('email').notNull(),
+  firstLoginAt: timestamp('first_login_at', { withTimezone: true }).notNull().defaultNow(),
+  lastLoginAt: timestamp('last_login_at', { withTimezone: true }).notNull().defaultNow(),
+});

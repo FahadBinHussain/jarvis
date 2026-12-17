@@ -64,6 +64,73 @@ function statusPill(status: SaveStatus): { text: string; cls: string } {
   };
 }
 
+type PendingDelete =
+  | { kind: 'node'; listId: string; nodeId: string; label: string; subCount: number }
+  | { kind: 'checklist'; id: string; name: string; itemCount: number };
+
+/** every delete asks first, in the page, not a native popup: a
+ *  native confirm is one careless Enter away from a deleted
+ *  checklist, and a leaf entry used to delete with no confirm at
+ *  all (that is how a sub-entry vanished by one stray click).
+ *  Cancel is focused, Escape cancels, only an explicit click on
+ *  Delete deletes. */
+function DeleteConfirmDialog({
+  pending,
+  onCancel,
+  onConfirm,
+}: {
+  pending: PendingDelete;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCancel]);
+  const title = pending.kind === 'node' ? 'Delete this entry?' : 'Delete this checklist?';
+  const detail =
+    pending.kind === 'node'
+      ? pending.subCount > 0
+        ? `"${pending.label}" and its ${pending.subCount} sub-entries will be gone.`
+        : `"${pending.label}" will be gone.`
+      : `"${pending.name}" and its ${pending.itemCount} items will be gone.`;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
+      role="presentation"
+      onClick={onCancel}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={title}
+        className="w-full max-w-sm rounded-2xl border border-[var(--color-line)] bg-[var(--color-panel)] p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-base font-semibold text-[var(--color-ink)]">{title}</h2>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--color-ink-dim)]">{detail}</p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" ref={cancelRef} className={smallBtnClass} onClick={onCancel}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="rounded-full border border-[var(--color-error)] bg-[var(--color-error)] px-3 py-1.5 text-xs font-medium text-white"
+            onClick={onConfirm}
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** a checkbox that draws its tick -- the check state is the
  *  feature here, so it animates instead of snapping. */
 function CheckBox({ done, label, onToggle }: { done: boolean; label: string; onToggle: () => void }) {
@@ -110,6 +177,7 @@ interface NodeRowProps {
   draft: string;
   collapsed: ReadonlySet<string>;
   onMutate: (next: Checklist) => void;
+  onRequestDelete: (node: ChecklistNode) => void;
   onEdit: (nodeId: string, label: string) => void;
   onEditDraft: (value: string) => void;
   onCommitEdit: () => void;
@@ -125,6 +193,7 @@ function NodeRow({
   draft,
   collapsed,
   onMutate,
+  onRequestDelete,
   onEdit,
   onEditDraft,
   onCommitEdit,
@@ -226,17 +295,7 @@ function NodeRow({
             type="button"
             aria-label={`delete ${node.label}`}
             className="rounded px-0.5 text-xs text-[var(--color-ink-dim)] hover:text-[var(--color-error)]"
-            onClick={() => {
-              if (
-                hasChildren &&
-                !window.confirm(
-                  `delete "${node.label}" and its ${countNodes(node.children)} sub-items?`,
-                )
-              ) {
-                return;
-              }
-              onMutate(deleteNode(list, node.id));
-            }}
+            onClick={() => onRequestDelete(node)}
           >
             ×
           </button>
@@ -254,6 +313,7 @@ function NodeRow({
               draft={draft}
               collapsed={collapsed}
               onMutate={onMutate}
+              onRequestDelete={onRequestDelete}
               onEdit={onEdit}
               onEditDraft={onEditDraft}
               onCommitEdit={onCommitEdit}
@@ -277,6 +337,7 @@ export function Checklists({ initial }: { initial: ChecklistCollection }) {
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
   const [cloudNote, setCloudNote] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const loadedRef = useRef(false);
 
   const list: Checklist | undefined =
@@ -392,6 +453,23 @@ export function Checklists({ initial }: { initial: ChecklistCollection }) {
     setEditingId(null);
   }
 
+  // the delete itself only runs from the dialog's Delete button.
+  function confirmDelete() {
+    if (!pendingDelete) return;
+    if (pendingDelete.kind === 'node') {
+      const target = collection.checklists.find((l) => l.id === pendingDelete.listId);
+      if (target) mutateList(deleteNode(target, pendingDelete.nodeId));
+    } else {
+      const idx = collection.checklists.findIndex((x) => x.id === pendingDelete.id);
+      const next = deleteChecklist(collection, pendingDelete.id);
+      mutate(
+        next,
+        next.checklists[Math.max(0, idx - 1)]?.id ?? next.checklists[0]?.id,
+      );
+    }
+    setPendingDelete(null);
+  }
+
   const pill = statusPill(saveStatus);
   const progress = list ? checklistProgress(list) : { done: 0, total: 0 };
 
@@ -480,22 +558,14 @@ export function Checklists({ initial }: { initial: ChecklistCollection }) {
                           type="button"
                           aria-label={`delete checklist ${l.name}`}
                           className="rounded-full px-1.5 text-xs text-[var(--color-ink-dim)] hover:text-[var(--color-error)]"
-                          onClick={() => {
-                            const nodes = countNodes(l.nodes);
-                            if (
-                              nodes > 0 &&
-                              !window.confirm(`delete checklist "${l.name}" (${nodes} items)?`)
-                            ) {
-                              return;
-                            }
-                            const idx = collection.checklists.findIndex((x) => x.id === l.id);
-                            const next = deleteChecklist(collection, l.id);
-                            mutate(
-                              next,
-                              next.checklists[Math.max(0, idx - 1)]?.id ??
-                                next.checklists[0]?.id,
-                            );
-                          }}
+                          onClick={() =>
+                            setPendingDelete({
+                              kind: 'checklist',
+                              id: l.id,
+                              name: l.name,
+                              itemCount: countNodes(l.nodes),
+                            })
+                          }
                         >
                           ×
                         </button>
@@ -563,6 +633,15 @@ export function Checklists({ initial }: { initial: ChecklistCollection }) {
                     draft={draft}
                     collapsed={collapsed}
                     onMutate={mutateList}
+                    onRequestDelete={(node) =>
+                      setPendingDelete({
+                        kind: 'node',
+                        listId: list.id,
+                        nodeId: node.id,
+                        label: node.label,
+                        subCount: countNodes(node.children),
+                      })
+                    }
                     onEdit={(nodeId, label) => {
                       setEditingId(nodeId);
                       setDraft(label);
@@ -600,9 +679,17 @@ export function Checklists({ initial }: { initial: ChecklistCollection }) {
 
           <p className="mt-3 text-xs text-[var(--color-ink-dim)]">
             click a checkbox to check it · click a label to edit it · double-click a checklist
-            tab to rename it · ⧉ duplicates a checklist for another project.
+            tab to rename it · ⧉ duplicates a checklist for another project · × always asks
+            before deleting.
           </p>
         </>
+      )}
+      {pendingDelete && (
+        <DeleteConfirmDialog
+          pending={pendingDelete}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={confirmDelete}
+        />
       )}
     </div>
   );

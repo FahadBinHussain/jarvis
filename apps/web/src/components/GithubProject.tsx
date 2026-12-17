@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { fetchGithubProject, RequestError, type GithubProjectPayload } from '../api';
 import { cx } from '../cx';
 import Notice from './Notice';
-import { RefreshIcon } from './icons';
 
 /**
  * One github project, as the api reports it.
@@ -52,10 +51,8 @@ export default function GithubProject({
   active: boolean;
 }): ReactNode {
   const [state, setState] = useState<State>({ phase: 'loading' });
-  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
-    setBusy(true);
     try {
       setState({ phase: 'ready', data: await fetchGithubProject(project) });
     } catch (err) {
@@ -64,7 +61,6 @@ export default function GithubProject({
       // one read failed reads as "the project is gone".
       setState((prev) => (prev.phase === 'ready' ? prev : { phase: 'error', message: e.message, hint: e.hint }));
     } finally {
-      setBusy(false);
     }
   }, [project]);
 
@@ -110,10 +106,6 @@ export default function GithubProject({
         )}
         <span className="grow" />
         <span className="gh-when">checked {ago(data.checkedAt)}</span>
-        <button type="button" className="icon-btn" onClick={() => void load()} disabled={busy} title="probe it again right now">
-          <RefreshIcon spinning={busy} />
-          <span className="sr-only">refresh project status</span>
-        </button>
       </div>
 
       {data.service && (

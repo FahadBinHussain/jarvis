@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { fetchProtonHistory, RequestError, type ProtonHistoryPayload } from '../api';
 import { cx } from '../cx';
 import Notice from './Notice';
-import { RefreshIcon } from './icons';
 
 /**
  * Proton VPN switching history, newest first. The api parses the desktop
@@ -43,17 +42,14 @@ const TRIGGERS: Record<string, string> = { CountriesServer: 'picked', Recent: 'r
 
 export default function ProtonHistory({ active }: { active: boolean }): ReactNode {
   const [state, setState] = useState<State>({ phase: 'loading' });
-  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
-    setBusy(true);
     try {
       setState({ phase: 'ready', data: await fetchProtonHistory() });
     } catch (err) {
       const e = err as RequestError;
       setState({ phase: 'error', message: e.message, hint: e.hint });
     } finally {
-      setBusy(false);
     }
   }, []);
 
@@ -85,10 +81,6 @@ export default function ProtonHistory({ active }: { active: boolean }): ReactNod
           {data.sessions.length} sessions · logs from {data.oldest ? formatDate(data.oldest) : '?'} to {data.newest ? formatDate(data.newest) : '?'} · {data.files.join(', ')}
         </span>
         <span className="grow" />
-        <button type="button" className="icon-btn" onClick={() => void load()} disabled={busy} title="re-read the logs now">
-          <RefreshIcon spinning={busy} />
-          <span className="sr-only">refresh history</span>
-        </button>
       </div>
       <p className="proton-note dim">
         the client rotates its logs, so history only goes back to the oldest file on disk. a session with no end time was

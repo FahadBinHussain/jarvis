@@ -218,41 +218,6 @@ export function applyLiveEnrollment(workbook: Workbook, enrolled: ReadonlySet<st
   };
 }
 
-/**
- * enrolled refresh for the open grid: lay the `enrolled` cells of a
- * freshly fetched cloud workbook over the workbook on screen, matched
- * by sheet id + row id. only enrolled cells move -- every other cell,
- * every row and every sheet stays exactly as the user has it, so a
- * poll can never clobber an edit, resurrect a deleted row, or show a
- * row that only exists in another tab. only the accounts sheet is
- * touched: on any other sheet `enrolled` is the user's own data, not
- * the engine's fact. returns the same workbook when nothing changed,
- * so a no-op poll does not re-render or mark anything dirty.
- */
-export function refreshEnrolledCells(local: Workbook, cloud: Workbook): Workbook {
-  let changed = false;
-  const sheets = local.sheets.map((sheet) => {
-    if (!isAccountSheet(sheet)) return sheet;
-    const enrolledCol = columnByName(sheet, 'enrolled');
-    const cloudSheet = cloud.sheets.find((s) => s.id === sheet.id);
-    if (!enrolledCol || !cloudSheet || !isAccountSheet(cloudSheet)) return sheet;
-    const cloudEnrolledCol = columnByName(cloudSheet, 'enrolled');
-    if (!cloudEnrolledCol) return sheet;
-    const rows = sheet.rows.map((r) => {
-      const cloudRow = cloudSheet.rows.find((cr) => cr.id === r.id);
-      if (!cloudRow) return r;
-      const value = cloudRow.cells[cloudEnrolledCol.id] ?? '';
-      if ((r.cells[enrolledCol.id] ?? '') === value) return r;
-      changed = true;
-      return { ...r, cells: { ...r.cells, [enrolledCol.id]: value } };
-    });
-    if (!rows.some((r, i) => r !== sheet.rows[i])) return sheet;
-    return { ...sheet, rows };
-  });
-  if (!changed) return local;
-  return { sheets };
-}
-
 export interface AccountSheetCounts {
   total: number;
   enrolled: number;

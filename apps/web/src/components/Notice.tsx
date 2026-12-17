@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cx } from '../cx';
 
 function AlertTriangleIcon(): ReactNode {
@@ -15,9 +15,9 @@ function AlertTriangleIcon(): ReactNode {
 }
 
 /**
- * The only failure surface in the shell. It exists so nothing can fail
- * quietly: a dead backend, a bad config value or an unreachable api all end
- * up here with the exact url and the exact fix.
+ * The only failure surface in the shell. Multi-line or long notices stay
+ * compact (single summary line + expandable details toggle) so errors stay
+ * loud without eating half the viewport.
  */
 export default function Notice({
   kind = 'bad',
@@ -30,14 +30,36 @@ export default function Notice({
   body: string;
   action?: { label: string; onClick: () => void };
 }): ReactNode {
+  const isLong = body.includes('\n') || body.length > 130;
+  const [expanded, setExpanded] = useState(false);
+  const firstLine = body.split(/\r?\n/, 1)[0]?.trim() ?? body;
+  const lineCount = body.split(/\r?\n/).filter((l) => l.trim()).length;
+
   return (
-    <section className={cx('notice', `notice-${kind}`)} role="alert">
+    <section className={cx('notice', `notice-${kind}`, isLong && !expanded && 'is-compact')} role="alert">
       <div className="notice-mark" aria-hidden="true">
         <AlertTriangleIcon />
       </div>
       <div className="notice-text">
-        <h2 className="notice-title">{title}</h2>
-        <p className="notice-body">{body}</p>
+        <div className="notice-head-row">
+          <h2 className="notice-title">{title}</h2>
+          {isLong && !expanded && (
+            <span className="notice-summary" title={body}>
+              {firstLine}
+            </span>
+          )}
+          {isLong && (
+            <button
+              type="button"
+              className="notice-toggle"
+              onClick={() => setExpanded((v) => !v)}
+              aria-expanded={expanded}
+            >
+              {expanded ? 'hide details' : `details (${lineCount})`}
+            </button>
+          )}
+        </div>
+        {(!isLong || expanded) && <p className="notice-body">{body}</p>}
       </div>
       {action ? (
         <button type="button" className="notice-action" onClick={action.onClick}>

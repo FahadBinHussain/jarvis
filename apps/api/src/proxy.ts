@@ -44,10 +44,16 @@ const HOP_BY_HOP = new Set([
 
 const FRAMING = new Set(['x-frame-options', 'content-security-policy', 'content-security-policy-report-only']);
 
+/** NEVER forwarded upstream (phase 2 auth): the monitor's own credential
+ *  must not leak into a framed section's backend. the sections are local
+ *  python services that never need it, and a leaked bearer/cookie there
+ *  would let any of them call this api as the operator. */
+const NEVER_FORWARD = new Set(['authorization', 'cookie']);
+
 export function requestHeaders(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(req.headers)) {
-    if (value === undefined || HOP_BY_HOP.has(key.toLowerCase())) continue;
+    if (value === undefined || HOP_BY_HOP.has(key.toLowerCase()) || NEVER_FORWARD.has(key.toLowerCase())) continue;
     out[key] = Array.isArray(value) ? value.join(', ') : value;
   }
   return out;
@@ -342,12 +348,15 @@ export async function proxy(options: {
   timeoutMs: number;
   /** set to rewrite root-absolute urls for framed html */
   embedPrefix?: string;
+  /** optional fetch implementation (e.g. SSH tunnel fetch to a tailnet workstation) */
+  fetchImpl?: typeof fetch;
 }): Promise<ProxyResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs);
 
   try {
-    const upstream = await fetch(options.target, {
+    const doFetch = options.fetchImpl ?? fetch;
+    const upstream = await doFetch(options.target, {
       method: options.method,
       headers: { ...options.headers, connection: 'close' },
       body: options.body,

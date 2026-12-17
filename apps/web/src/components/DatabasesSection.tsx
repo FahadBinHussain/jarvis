@@ -9,7 +9,8 @@ import {
 } from '../api';
 import { cx } from '../cx';
 import Notice from './Notice';
-import { NeonIcon, RefreshIcon, SupabaseIcon } from './icons';
+import { VaultLockedNotice } from './VaultLockedNotice';
+import { NeonIcon, SupabaseIcon } from './icons';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 interface SupabaseAccountGroup {
@@ -126,16 +127,6 @@ export function SupabaseSection({ active }: { active: boolean }): ReactNode {
         <div className="vault-title-group">
           <div className="vault-title-row">
             <h2 className="vault-title">Supabase Fleet</h2>
-            <button
-              type="button"
-              className="refresh-btn"
-              title="Refresh usage directly from Management API"
-              onClick={() => void load(true)}
-              disabled={loading}
-            >
-              <RefreshIcon spinning={loading} />
-              <span>{loading ? 'syncing…' : 'refresh'}</span>
-            </button>
             <LastUpdatedBadge checkedAt={data.checkedAt} loading={loading} ttlMs={180_000} />
           </div>
           <p className="vault-sub">
@@ -151,17 +142,11 @@ export function SupabaseSection({ active }: { active: boolean }): ReactNode {
       )}
 
       {data.vaultLocked ? (
-        <div className="notice" style={{ borderColor: 'var(--amber)' }}>
-          <div className="notice-mark" style={{ borderColor: 'var(--amber)' }}>
-            <div className="notice-pulse" style={{ borderColor: 'var(--amber)' }} />
-          </div>
-          <div className="notice-text">
-            <h3 className="notice-title" style={{ color: 'var(--amber)' }}>Vault Locked</h3>
-            <p className="notice-body">
-              Supabase tokens are securely stored in your Bitwarden vault. Please unlock the vault from the Vault tab to inspect live fleet usage.
-            </p>
-          </div>
-        </div>
+        <VaultLockedNotice
+          description="Supabase tokens are securely stored in your Bitwarden vault. Unlock directly to inspect live fleet usage."
+          onRefresh={() => void load(true)}
+          refreshing={loading}
+        />
       ) : (
         <>
           <div className="vault-facts">
@@ -393,16 +378,6 @@ export function NeonSection({ active }: { active: boolean }): ReactNode {
         <div className="vault-title-group">
           <div className="vault-title-row">
             <h2 className="vault-title">Neon Fleet</h2>
-            <button
-              type="button"
-              className="refresh-btn"
-              title="Refresh compute-hours directly from Neon Console API"
-              onClick={() => void load(true)}
-              disabled={loading}
-            >
-              <RefreshIcon spinning={loading} />
-              <span>{loading ? 'syncing…' : 'refresh'}</span>
-            </button>
             <LastUpdatedBadge checkedAt={data.checkedAt} loading={loading} ttlMs={300_000} />
           </div>
           <p className="vault-sub">
@@ -418,17 +393,11 @@ export function NeonSection({ active }: { active: boolean }): ReactNode {
       )}
 
       {data.vaultLocked ? (
-        <div className="notice" style={{ borderColor: 'var(--amber)' }}>
-          <div className="notice-mark" style={{ borderColor: 'var(--amber)' }}>
-            <div className="notice-pulse" style={{ borderColor: 'var(--amber)' }} />
-          </div>
-          <div className="notice-text">
-            <h3 className="notice-title" style={{ color: 'var(--amber)' }}>Vault Locked</h3>
-            <p className="notice-body">
-              Neon API keys are securely stored in your Bitwarden vault. Please unlock the vault from the Vault tab to inspect live CU-hours usage.
-            </p>
-          </div>
-        </div>
+        <VaultLockedNotice
+          description="Neon API keys are securely stored in your Bitwarden vault. Unlock directly to inspect live CU-hours usage."
+          onRefresh={() => void load(true)}
+          refreshing={loading}
+        />
       ) : (
         <>
           <div className="vault-facts">

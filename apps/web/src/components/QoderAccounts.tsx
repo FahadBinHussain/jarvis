@@ -17,7 +17,8 @@ import {
 import { cx } from '../cx';
 import { readPosition, writePosition } from '../persist';
 import Notice from './Notice';
-import { RefreshIcon } from './icons';
+import QoderDailyCredits from './QoderDailyCredits';
+import { useLiveSync } from '../hooks/useLiveSync';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 /**
@@ -311,6 +312,14 @@ export default function QoderAccounts({ active }: { active: boolean }): ReactNod
     }
   }, []);
 
+  useLiveSync(
+    ['qoder'],
+    () => {
+      if (active && pending === null) void load();
+    },
+    0,
+  );
+
   useEffect(() => {
     if (!active) return;
     void load();
@@ -479,16 +488,6 @@ export default function QoderAccounts({ active }: { active: boolean }): ReactNod
           </button>
         )}
         <LastUpdatedBadge checkedAt={data.checkedAt} loading={busy} />
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => void load()}
-          disabled={busy}
-          title="re-run status-all now"
-        >
-          <RefreshIcon spinning={busy} />
-          <span className="sr-only">refresh qoder accounts</span>
-        </button>
       </div>
 
       {/* the loud one: this page is inside an Electron host, so a switch closes
@@ -513,6 +512,13 @@ export default function QoderAccounts({ active }: { active: boolean }): ReactNod
           switch back to it later.
         </div>
       )}
+
+      <QoderDailyCredits
+        checkin={checkin}
+        checkinError={checkinError}
+        onCheckinChange={(updater) => setCheckin(updater)}
+        onAfterClaimAll={() => void load()}
+      />
 
       <dl className="accounts-facts">
         <div>

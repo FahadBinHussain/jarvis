@@ -31,6 +31,16 @@ import { join } from 'node:path';
  */
 
 export const MINIMAX_HELPER_ENV = 'SECTION_MINIMAX_HELPER';
+
+/** the helper (a .ps1 on the laptop) is configured when the env var is
+ *  set. the cloud has no helper, so the signin routes use the DB
+ *  runner instead (minimax-cloud.ts); the laptop keeps the helper
+ *  path. env presence -- not file existence -- is the signal: a set
+ *  var pointing at a missing file still fails loudly through the
+ *  helper path, which is the correct error for it. */
+export function minimaxHelperConfigured(): boolean {
+  return (process.env[MINIMAX_HELPER_ENV]?.trim() || '') !== '';
+}
 /** scratch dir for the login phase file + the spawned helper's log. */
 export const MINIMAX_STATE_ENV = 'SECTION_MINIMAX_STATE';
 
@@ -889,6 +899,8 @@ export async function claimMinimaxSignin(email: string | undefined): Promise<Min
 export interface MinimaxLoginResult {
   readonly started: boolean;
   readonly detail: string;
+  readonly url?: string;
+  readonly code?: string;
 }
 
 let loginHelper: import('node:child_process').ChildProcess | null = null;

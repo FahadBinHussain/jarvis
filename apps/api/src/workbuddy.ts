@@ -1,5 +1,4 @@
-import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { runJsonHelper } from './remote-helper.js';
 
 /**
  * WorkBuddy AI multi-account, through the workbuddy helper.
@@ -157,80 +156,16 @@ interface HelperPayload {
   readonly [key: string]: unknown;
 }
 
-function resolveHelper(): string {
-  const helper = process.env[WORKBUDDY_HELPER_ENV]?.trim() || null;
-  if (!helper) {
-    throw new WorkBuddyError(
-      `${WORKBUDDY_HELPER_ENV} is not set in apps/api/.env, so there is no WorkBuddy helper to run`,
-      `set it to workbuddy.ai\\workbuddy-account.ps1 (expanded, not %APPDATA%-style relative), then restart the api`,
-    );
-  }
-  if (!existsSync(helper)) {
-    throw new WorkBuddyError(
-      `the WorkBuddy helper at ${helper} does not exist`,
-      `fix ${WORKBUDDY_HELPER_ENV} in apps/api/.env; the api will not inline the switch logic`,
-    );
-  }
-  return helper;
-}
-
-/** run the helper and parse the single json object it prints. */
 function runHelper(args: readonly string[], timeoutMs: number, what: string): Promise<HelperPayload> {
-  const helper = resolveHelper();
-  return new Promise((resolve, reject) => {
-    execFile(
-      SHELL,
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helper, ...args],
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout, stderr) => {
-        const failure = err as (NodeJS.ErrnoException & { killed?: boolean }) | null;
-        if (failure?.code === 'ENOENT') {
-          reject(
-            new WorkBuddyError(
-              `${SHELL} is not on PATH for the api, so ${what} cannot run`,
-              `install PowerShell 7 (scoop install pwsh7) or set PATH for the api process`,
-            ),
-          );
-          return;
-        }
-        if (failure?.killed) {
-          reject(
-            new WorkBuddyError(
-              `${what} did not answer within ${Math.round(timeoutMs / 1000)}s`,
-              `run "pwsh -File ${helper} ${args.join(' ')}" by hand and see where it stalls`,
-            ),
-          );
-          return;
-        }
-        // a refusal throws with no json on stdout; the stderr text IS the
-        // reason, so it becomes the message the panel shows -- not a noisy
-        // "printed no json" with the command line stapled to it.
-        const start = stdout.indexOf('{');
-        if (start < 0) {
-          const reason = stderr.trim();
-          reject(
-            new WorkBuddyError(
-              reason || `${what} printed no json${err ? ` (${err.message})` : ''}`,
-              reason
-                ? `the workbuddy helper refused. run "pwsh -File ${helper} ${args.join(' ')}" by hand to see it yourself`
-                : `run "pwsh -File ${helper} ${args.join(' ')}" by hand; stderr: (empty)`,
-            ),
-          );
-          return;
-        }
-        try {
-          resolve(JSON.parse(stdout.slice(start)) as HelperPayload);
-        } catch (parseErr) {
-          reject(
-            new WorkBuddyError(
-              `the helper's -Json shape drifted; check ConvertTo-Json in ${helper}`,
-              String(parseErr),
-            ),
-          );
-        }
-      },
-    );
-  });
+  return runJsonHelper({
+    localEnvPath: process.env[WORKBUDDY_HELPER_ENV],
+    remoteRelPath: 'workbuddy.ai\\workbuddy-account.ps1',
+    args,
+    timeoutMs,
+    what,
+    helperLabel: 'workbuddy',
+    makeError: (msg, hint) => new WorkBuddyError(msg, hint),
+  }) as Promise<HelperPayload>;
 }
 
 function asString(value: unknown, field: string): string | null {

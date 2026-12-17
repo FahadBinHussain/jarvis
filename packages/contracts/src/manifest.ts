@@ -53,15 +53,22 @@ export interface SectionDef {
    *  its html and never boot. the api hands the web the base url as
    *  embedPath; the url still lives in .env, never in the manifest. */
   readonly direct?: boolean;
+  /** deferred = deliberately not set up yet, by the operator's own
+   *  decision. the child keeps its own honest health (its chip still
+   *  goes red, its panel still names the missing setup), but it never
+   *  drags its parent down: a parent that is otherwise healthy must
+   *  not scream "is down" over a workflow the operator chose to leave
+   *  dark. un-defer the child when the setup actually lands. */
+  readonly deferred?: boolean;
 }
 
 export const SECTIONS: readonly SectionDef[] = Object.freeze([
-  // ---- bird's-eye: unified command center & ecosystem overview -------------
-  // a single leaf status tab: renders high-priority actions (MiniMax claim-all,
+  // ---- dashboard: unified command center & ecosystem overview --------------
+  // a single leaf status tab: renders high-priority actions (Qoder claim-all,
   // ecosystem vitals, vault state, mail counts) at one place.
   Object.freeze({
     id: 'birds-eye',
-    label: "bird's-eye",
+    label: 'dashboard',
     kind: 'status' as const,
     healthPath: null,
     healthTimeoutMs: 5_000,
@@ -125,6 +132,30 @@ export const SECTIONS: readonly SectionDef[] = Object.freeze([
     healthPath: null,
     healthTimeoutMs: 10_000, // two bw invocations: status + --version
   }),
+  // ---- sheets + checklists: the hosted monitor's own data tabs -----------
+  // top-level native sections (phase 2 port of Wopr's Sheets and
+  // Checklists tabs -- decision D4). no address: the api reads the
+  // Supabase tables directly (apps/api/src/sheets.ts, checklists.ts)
+  // and the web renders them from that data, so there is no
+  // SECTION_SHEETS_BASE / SECTION_CHECKLISTS_BASE to set. health
+  // comes from the api's own probe helpers (probeSheetsHealth /
+  // probeChecklistsHealth) via a status.ts collector -- a `native`
+  // section with no base cannot be http-probed, so without that
+  // collector the tab reports down with "no healthPath".
+  Object.freeze({
+    id: 'sheets',
+    label: 'sheets',
+    kind: 'native' as const,
+    healthPath: null,
+    healthTimeoutMs: 5_000,
+  }),
+  Object.freeze({
+    id: 'checklists',
+    label: 'checklists',
+    kind: 'native' as const,
+    healthPath: null,
+    healthTimeoutMs: 5_000,
+  }),
   // ---- patches: vendor binaries we byte-patched -----------------------------
   // no address: the api proves each patch by counting the literal bytes the
   // patcher injected inside the LIVE vendor file. it goes red when a vendor
@@ -151,6 +182,39 @@ export const SECTIONS: readonly SectionDef[] = Object.freeze([
     kind: 'status' as const,
     healthPath: null,
     healthTimeoutMs: 10_000,
+  }),
+  // ---- devices: the machines behind the monitor (JARVIS model) ------------
+  // no address: the api serves the operator's own machines from a
+  // registry (apps/api/src/devices.ts) -- laptop-main, desktop-main,
+  // the university lab pc -- with live online/offline from the
+  // tailscale api when TAILSCALE_API_KEY is set, and an honest
+  // "unknown" when it is not. the web renders the list + the connect
+  // flow (install tailscale, `tailscale up` on the tailnet, ssh) from
+  // GET /api/devices. health comes from the api's own probe
+  // (probeDevicesHealth) via the status.ts collector -- a `native`
+  // section with no base cannot be http-probed, so without that
+  // collector the tab reports down with "no healthPath".
+  Object.freeze({
+    id: 'devices',
+    label: 'devices',
+    kind: 'native' as const,
+    healthPath: null,
+    healthTimeoutMs: 5_000,
+  }),
+  // ---- mnemora: the stories blog (Wopr tab, ported 2026-12-05) -----------
+  // no address: the api reads the story files the build-time sync copied
+  // out of stories/ (monitor/scripts/mnemora-sync.mjs) and serves them
+  // from GET /api/mnemora + the auth-checked image route. kind 'status'
+  // because liveness is the content dir on disk (the collector in
+  // apps/api/src/status.ts), not an http probe -- a native leaf with no
+  // base would report permanently down. the reader lives in
+  // apps/web/src/components/MnemoraSection.tsx + MnemoraReader.tsx.
+  Object.freeze({
+    id: 'mnemora',
+    label: 'mnemora',
+    kind: 'status' as const,
+    healthPath: null,
+    healthTimeoutMs: 2_000,
   }),
   // ---- agents.md sync: one source file, copied into every harness that reads rules
   // no address: the api compares each copy against the source file itself and
@@ -445,6 +509,58 @@ export const SECTIONS: readonly SectionDef[] = Object.freeze([
   // became the Monitor itself (Mails is a tab inside it now), so the tab
   // is gone: open the cloud Monitor directly for mail. this shell loses
   // one tab per migration until nothing is left.
+  // ---- mails: the cloud shell's own mail tabs, ported native (phase 2) ----
+  // Wopr's Mails tab, rebuilt against the engine through apps/api/src/mail.ts
+  // (no iframe, no 8787 backend). the composite owns the strip entry; the
+  // inbox child is the landing tab and the default child. overview /
+  // apikeys / pulse are reserved here so their ids are stable, but their
+  // components land with their own agents -- until then CompositeSection
+  // renders each a loud "not ported yet" panel instead of a blank tab.
+  Object.freeze({
+    id: 'mails',
+    label: 'mails',
+    kind: 'native' as const,
+    healthPath: null, // a composite never probes itself: it is its children
+    healthTimeoutMs: 5_000,
+  }),
+  Object.freeze({
+    id: 'mails-inbox',
+    label: 'inbox',
+    kind: 'native' as const,
+    healthPath: null,
+    healthTimeoutMs: 10_000, // one engine read: GET /api/mail?folder=inbox&limit=100
+    parent: 'mails',
+  }),
+  Object.freeze({
+    id: 'mails-overview',
+    label: 'overview',
+    kind: 'native' as const,
+    healthPath: null,
+    healthTimeoutMs: 10_000, // one engine read: GET /api/mail/accounts
+    parent: 'mails',
+  }),
+  Object.freeze({
+    id: 'mails-apikeys',
+    label: 'api keys',
+    short: 'keys',
+    kind: 'native' as const,
+    healthPath: null,
+    healthTimeoutMs: 10_000, // one engine read: GET /api/apikeys
+    parent: 'mails',
+  }),
+  Object.freeze({
+    id: 'mails-pulse',
+    label: 'pulse',
+    kind: 'native' as const,
+    healthPath: null,
+    healthTimeoutMs: 5_000, // no engine read: a grafana embed + its env var
+    parent: 'mails',
+    // deferred 2026-12-06: grafana was deferred by the operator on
+    // 2026-12-05 (deploy without it, pulse stays down). the pulse chip
+    // stays honestly red until grafana lands, but it must not drag the
+    // mails parent down with it -- inbox, overview and api keys are up.
+    deferred: true,
+  }),
   // ---- ai studio: one tab holding four batch workflows -------------------
   // three of them are human-review gates with their own web UI (title, game,
   // date); the fourth (image) is a producer with no UI whose results are
@@ -452,7 +568,7 @@ export const SECTIONS: readonly SectionDef[] = Object.freeze([
   // ONE strip entry while each keeps its own address and health signal.
   Object.freeze({
     id: 'aistudio',
-    label: 'ai studio',
+    label: 'google ai studio',
     kind: 'native' as const,
     healthPath: null, // a composite never probes itself: it is its children
     healthTimeoutMs: 5_000,
@@ -512,15 +628,6 @@ export const SECTIONS: readonly SectionDef[] = Object.freeze([
   // itself is down. ws-scrcpy was tried first and is dead two ways: the npm
   // package is unpublished (ENOVERSIONS) and the git install cannot spawn
   // cmd.exe -- so the streamer is ours, not a wrapped upstream.
-  Object.freeze({
-    id: 'phone',
-    label: 'phone',
-    kind: 'embed' as const,
-    logs: true, // SECTION_PHONE_LOG: the streamer's own log, written live
-    healthPath: '/',
-    healthTimeoutMs: 5_000,
-    direct: true,
-  }),
 ]);
 
 const INDEX: ReadonlyMap<string, SectionDef> = new Map(SECTIONS.map((s) => [s.id, s]));

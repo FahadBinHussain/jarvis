@@ -7,6 +7,7 @@ import AdcodeAccounts from './AdcodeAccounts';
 import EmbedSection from './EmbedSection';
 import GithubProject from './GithubProject';
 import MailSection from './MailSection';
+import MailsSection from './MailsSection';
 import MinimaxAccounts from './MinimaxAccounts';
 import TraeAccounts from './TraeAccounts';
 import AntigravityAccounts from './AntigravityAccounts';
@@ -20,6 +21,9 @@ import { NeonSection, SupabaseSection } from './DatabasesSection';
 import { RenderSection, VercelSection } from './DeploymentsSection';
 import { renderSectionIcon } from './icons';
 import LogPanel from './LogPanel';
+import MailsOverviewSection from './MailsOverviewSection';
+import PulseSection from './PulseSection';
+import ApiKeysSection from './ApiKeysSection';
 
 /**
  * A composite section: several related services behind ONE tab.
@@ -150,7 +154,24 @@ export default function CompositeSection({
                 is louder than a second copy of the same sentence. */}
             <div className={kid.logs ? 'split' : 'split split-solo'}>
               <div className="split-main">
-                {kid.id.startsWith('mail-') ? (
+                {kid.id === 'mails-inbox' ? (
+                  // the ported mails tab (phase 2): the unified inbox, read
+                  // from the engine through apps/api/src/mail.ts. NOT the
+                  // mail-* branch below -- that one renders the dead
+                  // MailSection (retired 8787 backend).
+                  <MailsSection />
+                ) : kid.id === 'mails-overview' ? (
+                  // overview: the 3d account starfield + watch states + enroll
+                  // buttons, over the mail agent's GET /api/mail/accounts.
+                  <MailsOverviewSection active={active && kid.id === activeId} />
+                ) : kid.id === 'mails-pulse' ? (
+                  // pulse: the grafana cloud embed, via GET /api/pulse/config.
+                  <PulseSection active={active && kid.id === activeId} />
+                ) : kid.id === 'mails-apikeys' ? (
+                  // api keys: the session key list + create/revoke, over
+                  // /api/apikeys; the /api/v1 machine api has no ui.
+                  <ApiKeysSection active={active && kid.id === activeId} />
+                ) : kid.id.startsWith('mail-') ? (
                   <MailSection section={kid} reloadKey={reloads[kid.id] ?? 0} active={active && kid.id === activeId} />
                 ) : kid.id.startsWith('github-') ? (
                   // a github project: the api probes the project's own health

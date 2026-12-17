@@ -220,3 +220,25 @@ export function writeCachedMinimaxSignin(data: MinimaxSigninPayload): void {
   }
 }
 
+const TAB_ORDER_KEY = 'monitor.tabOrder.v1';
+
+export function readTabOrder(): string[] {
+  try {
+    const raw = window.localStorage.getItem(TAB_ORDER_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeTabOrder(order: readonly string[]): void {
+  try {
+    window.localStorage.setItem(TAB_ORDER_KEY, JSON.stringify(order));
+  } catch (err) {
+    fail('writing', TAB_ORDER_KEY, err);
+  }
+}
+
+

@@ -1,7 +1,237 @@
 import type { SectionDescriptor } from '@monitor/contracts';
 import { API_BASE, apiUrl } from './config';
+import type { Workbook } from './sheets';
+import type { ChecklistCollection } from './checklists';
 
 const REQUEST_TIMEOUT_MS = 30_000;
+
+/** the session credential for the api gate (phase 2 auth): the login flow
+ *  stores it via setSessionToken, every call below sends it. no credential
+ *  is ever baked into a build var -- it arrives at runtime from the login. */
+let sessionToken: string | null = null;
+export function setSessionToken(token: string | null): void {
+  sessionToken = token;
+}
+export function getSessionToken(): string | null {
+  return sessionToken;
+}
+function authHeaders(): Record<string, string> {
+  return sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {};
+}
+
+/** WHICH credential the web uses, and why -- both, for different jobs:
+ *  - the BEARER token (in-memory only, setSessionToken) is the primary call
+ *    credential: every getJson/postJson sends it. it lives in a js variable,
+ *    never in localStorage, so a reload forgets it -- that is on purpose.
+ *  - the HTTPONLY SESSION COOKIE is what survives a reload: the api sets it
+ *    on login (SameSite=Lax), the browser sends it on every same-origin
+ *    call (credentials: 'same-origin' below), and GET /api/session re-arms
+ *    the in-memory bearer from it without a second password prompt.
+ *  machines (curl, crons, the laptop agent) use neither: they send
+ *  Authorization: Bearer <MONITOR_API_TOKEN> straight at the api. */
+export interface SessionStatus {
+  authenticated: boolean;
+  email?: string | null;
+  method?: string;
+  token?: string;
+  /** google profile from the id_token at sign-in (name + picture). null
+   *  for password sessions and for sessions minted before the api
+   *  started returning them -- the header falls back to initials. */
+  name?: string | null;
+  picture?: string | null;
+}
+
+/** ask the api who this browser is. 401 is not an error here -- it is the
+ *  "show the login screen" answer, so it comes back as
+ *  { authenticated: false } instead of throwing. */
+export async function getSession(): Promise<SessionStatus> {
+  const url = apiUrl('/api/session');
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      credentials: 'same-origin',
+      headers: { accept: 'application/json', ...authHeaders() },
+    });
+  } catch (err) {
+    throw new RequestError('cannot reach the monitor api', `GET ${url} failed: ${(err as Error).message}`);
+  }
+  if (response.status === 401) return { authenticated: false };
+  const payload = (await response.json().catch(() => null)) as SessionStatus | null;
+  if (!response.ok || !payload || typeof payload.authenticated !== 'boolean') {
+    throw new RequestError(
+      `monitor api answered HTTP ${response.status}`,
+      `GET ${url} returned an unusable session payload.`,
+    );
+  }
+  if (payload.authenticated && payload.token) setSessionToken(payload.token);
+  return payload;
+}
+
+export interface LoginResult {
+  ok: boolean;
+  email: string;
+  method?: string;
+  token?: string;
+  requiresPasskey?: boolean;
+  challengeToken?: string;
+  challenge?: string;
+  rpId?: string;
+  allowCredentials?: Array<{ id: string; type: 'public-key' }>;
+}
+
+function b64urlToUint8(input: string): Uint8Array {
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((input.length + 3) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function bufToB64url(buf: ArrayBuffer | Uint8Array): string {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+/** password sign-in. returns { requiresPasskey } when 2FA passkey is enrolled,
+ *  otherwise stores the session token directly. */
+export async function loginWithPassword(email: string, password: string): Promise<LoginResult> {
+  const result = await postJson<LoginResult>('/api/login', { email, password });
+  if (result.requiresPasskey) {
+    return result;
+  }
+  if (!result.token) {
+    throw new RequestError('sign-in answered without a session token', 'POST /api/login returned ok but no token -- the api is misbehaving, check its terminal output.');
+  }
+  setSessionToken(result.token);
+  return result;
+}
+
+export async function fetchPasskey2faOptions(challengeToken: string): Promise<{
+  ok: true;
+  email: string;
+  challenge: string;
+  rpId: string;
+  allowCredentials: Array<{ id: string; type: 'public-key' }>;
+}> {
+  return (await getJson(`/api/auth/passkey/2fa/options?token=${encodeURIComponent(challengeToken)}`)) as {
+    ok: true;
+    email: string;
+    challenge: string;
+    rpId: string;
+    allowCredentials: Array<{ id: string; type: 'public-key' }>;
+  };
+}
+
+export async function completePasskey2fa(opts: {
+  challengeToken: string;
+  challenge: string;
+  rpId: string;
+  allowCredentials: Array<{ id: string; type: 'public-key' }>;
+}): Promise<{ ok: true; email: string; method: string; token: string }> {
+  if (typeof PublicKeyCredential === 'undefined' || !navigator.credentials?.get) {
+    throw new RequestError('Passkeys are not supported in this browser', 'Use Edge/Chrome/Safari with WebAuthn.');
+  }
+  const assertion = (await navigator.credentials.get({
+    publicKey: {
+      challenge: b64urlToUint8(opts.challenge) as BufferSource,
+      rpId: opts.rpId,
+      allowCredentials: opts.allowCredentials.map((c) => ({ id: b64urlToUint8(c.id) as BufferSource, type: 'public-key' })),
+      userVerification: 'required',
+      timeout: 60_000,
+    },
+  })) as PublicKeyCredential | null;
+  if (!assertion) throw new RequestError('Passkey verification cancelled', 'Approve Windows Hello / biometric to finish sign-in.');
+  const resp = assertion.response as AuthenticatorAssertionResponse;
+  const verified = await postJson<{ ok: true; email: string; method: string; token: string }>('/api/auth/passkey/2fa/verify', {
+    challengeToken: opts.challengeToken,
+    credentialId: assertion.id,
+    clientDataJSON: bufToB64url(resp.clientDataJSON),
+    authenticatorData: bufToB64url(resp.authenticatorData),
+    signature: bufToB64url(resp.signature),
+  });
+  setSessionToken(verified.token);
+  return verified;
+}
+
+export interface PasskeyRow {
+  credentialId: string;
+  label: string;
+  alg: number;
+  createdAt: string;
+}
+
+export async function fetchPasskeys(): Promise<PasskeyRow[]> {
+  const res = (await getJson('/api/auth/passkey/list')) as { ok: true; passkeys: PasskeyRow[] };
+  return res.passkeys ?? [];
+}
+
+export async function enrollPasskey(label?: string): Promise<PasskeyRow> {
+  if (typeof PublicKeyCredential === 'undefined' || !navigator.credentials?.create) {
+    throw new RequestError('Passkeys are not supported in this browser', 'Use Edge/Chrome/Safari with WebAuthn.');
+  }
+  const opts = await postJson<{
+    ok: true;
+    challenge: string;
+    rp: { name: string; id: string };
+    user: { id: string; name: string; displayName: string };
+    pubKeyCredParams: Array<{ type: 'public-key'; alg: number }>;
+    authenticatorSelection: AuthenticatorSelectionCriteria;
+    timeout: number;
+  }>('/api/auth/passkey/register/options', {});
+
+  const cred = (await navigator.credentials.create({
+    publicKey: {
+      challenge: b64urlToUint8(opts.challenge) as BufferSource,
+      rp: opts.rp,
+      user: {
+        id: b64urlToUint8(opts.user.id) as BufferSource,
+        name: opts.user.name,
+        displayName: opts.user.displayName,
+      },
+      pubKeyCredParams: opts.pubKeyCredParams.map((p) => ({ type: 'public-key' as const, alg: p.alg })),
+      authenticatorSelection: opts.authenticatorSelection,
+      timeout: opts.timeout,
+    },
+  })) as PublicKeyCredential | null;
+  if (!cred) throw new RequestError('Passkey enrollment cancelled', 'Approve Windows Hello / fingerprint to enroll.');
+
+  const resp = cred.response as AuthenticatorAttestationResponse;
+  const spki = resp.getPublicKey?.();
+  if (!spki) {
+    throw new RequestError('Browser did not return SPKI public key', 'Update browser or try another WebAuthn authenticator.');
+  }
+  const saved = await postJson<{ ok: true; passkey: PasskeyRow }>('/api/auth/passkey/register/verify', {
+    label: label || navigator.platform || 'Device Passkey',
+    credentialId: cred.id,
+    clientDataJSON: bufToB64url(resp.clientDataJSON),
+    authenticatorData: bufToB64url(resp.getAuthenticatorData()),
+    publicKeySpki: bufToB64url(spki),
+    alg: resp.getPublicKeyAlgorithm?.() ?? -7,
+  });
+  return saved.passkey;
+}
+
+export async function revokePasskey(credentialId: string): Promise<void> {
+  const url = apiUrl(`/api/auth/passkey/${encodeURIComponent(credentialId)}`);
+  const r = await fetch(url, { method: 'DELETE' });
+  if (!r.ok) {
+    const b = (await r.json().catch(() => null)) as { error?: string } | null;
+    throw new RequestError(b?.error ?? `DELETE failed (${r.status})`, 'Retry revoking passkey.');
+  }
+}
+
+/** sign out: the api invalidates the session and clears the cookie; the
+ *  in-memory bearer is dropped here too. a failed logout still drops the
+ *  local token -- a stale bearer must never outlive the click. */
+export async function logout(): Promise<void> {
+  try {
+    await postJson('/api/logout', {});
+  } finally {
+    setSessionToken(null);
+  }
+}
 
 /** Every failure carries the url and a concrete next step. The UI shows these
  *  messages verbatim, so they have to be actionable rather than "failed". */
@@ -19,7 +249,11 @@ async function getJson(path: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<un
 
   let response: Response;
   try {
-    response = await fetch(url, { signal: controller.signal, headers: { accept: 'application/json' } });
+    response = await fetch(url, {
+      signal: controller.signal,
+      credentials: 'same-origin',
+      headers: { accept: 'application/json', ...authHeaders() },
+    });
   } catch (err) {
     const error = err as Error;
     if (error.name === 'AbortError') {
@@ -47,6 +281,131 @@ async function getJson(path: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<un
   return (await response.json().catch(() => null)) as unknown;
 }
 
+/** POST a JSON body to the api and return the parsed JSON. the session
+ *  credential rides along (see setSessionToken). a non-2xx body is
+ *  { error, fix } JSON and surfaces as a RequestError so the panel prints
+ *  the real reason instead of a generic failure. */
+export async function postJson<T>(path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+  const url = apiUrl(path);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', accept: 'application/json', ...authHeaders() },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (err) {
+    const error = err as Error;
+    if (error.name === 'AbortError') {
+      throw new RequestError(
+        `monitor api did not answer within ${timeoutMs}ms`,
+        `POST ${url} hung. check the api's terminal output -- it may be wedged on a slow backend probe.`,
+      );
+    }
+    throw new RequestError('cannot reach the monitor api', `POST ${url} failed: ${error.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  const payload = (await response.json().catch(() => null)) as
+    | ({ ok?: boolean; error?: string; fix?: string } & Partial<T>)
+    | null;
+  if (!response.ok) {
+    throw new RequestError(
+      payload?.error ?? `monitor api answered HTTP ${response.status}`,
+      payload?.fix ?? `POST ${url} returned ${response.status} with no reason body.`,
+    );
+  }
+  return payload as T;
+}
+
+/** PUT a JSON body to the api and return the parsed JSON. the same
+ *  shape as postJson, only the verb differs: the sheets and
+ *  checklists routes are full-replace PUTs (Wopr's shape), so the
+ *  web needs a PUT that carries the session credential too. */
+export async function putJson<T>(path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+  const url = apiUrl(path);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'PUT',
+      signal: controller.signal,
+      headers: { 'content-type': 'application/json', accept: 'application/json', ...authHeaders() },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (err) {
+    const error = err as Error;
+    if (error.name === 'AbortError') {
+      throw new RequestError(
+        `monitor api did not answer within ${timeoutMs}ms`,
+        `PUT ${url} hung. check the api's terminal output -- it may be wedged on a slow backend probe.`,
+      );
+    }
+    throw new RequestError('cannot reach the monitor api', `PUT ${url} failed: ${error.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  const payload = (await response.json().catch(() => null)) as
+    | ({ ok?: boolean; error?: string; fix?: string } & Partial<T>)
+    | null;
+  if (!response.ok) {
+    throw new RequestError(
+      payload?.error ?? `monitor api answered HTTP ${response.status}`,
+      payload?.fix ?? `PUT ${url} returned ${response.status} with no reason body.`,
+    );
+  }
+  return payload as T;
+}
+
+// ---- sheets + checklists (hosted monitor phase 2) --------------------------
+
+export interface SheetsPayload {
+  ok: boolean;
+  workbook: Workbook;
+}
+
+export async function fetchSheets(): Promise<SheetsPayload> {
+  const payload = (await getJson('/api/sheets')) as SheetsPayload | null;
+  if (!payload || payload.ok !== true || !payload.workbook || !Array.isArray(payload.workbook.sheets)) {
+    throw new RequestError(
+      'monitor api returned an unusable sheets payload',
+      `expected { ok: true, workbook: { sheets: [...] } }, got: ${JSON.stringify(payload)?.slice(0, 300) ?? 'nothing'}`,
+    );
+  }
+  return payload;
+}
+
+/** full-replace save of the whole workbook (debounced by the caller). */
+export async function saveSheets(workbook: Workbook): Promise<void> {
+  await putJson('/api/sheets', workbook);
+}
+
+export interface ChecklistsPayload {
+  ok: boolean;
+  collection: ChecklistCollection;
+}
+
+export async function fetchChecklists(): Promise<ChecklistsPayload> {
+  const payload = (await getJson('/api/checklists')) as ChecklistsPayload | null;
+  if (!payload || payload.ok !== true || !payload.collection || !Array.isArray(payload.collection.checklists)) {
+    throw new RequestError(
+      'monitor api returned an unusable checklists payload',
+      `expected { ok: true, collection: { checklists: [...] } }, got: ${JSON.stringify(payload)?.slice(0, 300) ?? 'nothing'}`,
+    );
+  }
+  return payload;
+}
+
+/** full-replace save of the whole collection (debounced by the caller). */
+export async function saveChecklists(collection: ChecklistCollection): Promise<void> {
+  await putJson('/api/checklists', collection);
+}
+
 export async function fetchSections(fresh = false): Promise<SectionDescriptor[]> {
   const payload = (await getJson(`/api/sections${fresh ? '?fresh=1' : ''}`)) as {
     ok?: boolean;
@@ -62,6 +421,136 @@ export async function fetchSections(fresh = false): Promise<SectionDescriptor[]>
   }
 
   return payload.sections;
+}
+
+// ---- mnemora ----------------------------------------------------------------
+
+/** one series as the api lists it: label + blurb + its stories. cover is
+ *  the first image in the story, as `images/<file>.png`. */
+export interface MnemoraSeries {
+  series: { id: string; label: string; blurb: string };
+  stories: { series: string; slug: string; title: string; cover: string | null }[];
+}
+
+export interface MnemoraListPayload {
+  ok: boolean;
+  series: MnemoraSeries[];
+  total: number;
+}
+
+export interface MnemoraStory {
+  series: string;
+  slug: string;
+  title: string;
+  cover: string | null;
+  /** body markdown, title line stripped, ready for the reader. */
+  body: string;
+}
+
+/** the whole story library: every series with its stories. */
+export async function fetchMnemora(): Promise<MnemoraListPayload> {
+  const payload = (await getJson('/api/mnemora')) as
+    | ({ ok?: boolean; error?: string; fix?: string } & Partial<MnemoraListPayload>)
+    | null;
+  if (!payload || payload.ok !== true || !Array.isArray(payload.series)) {
+    throw new RequestError(
+      payload?.error ?? 'mnemora returned an unusable payload',
+      payload?.fix ?? 'GET /api/mnemora answered ok but without series[]',
+    );
+  }
+  return payload as MnemoraListPayload;
+}
+
+/** one story, full body. */
+export async function fetchMnemoraStory(series: string, slug: string): Promise<MnemoraStory> {
+  const payload = (await getJson(`/api/mnemora/${encodeURIComponent(series)}/${encodeURIComponent(slug)}`)) as
+    | ({ ok?: boolean; story?: MnemoraStory; error?: string; fix?: string })
+    | null;
+  if (!payload || payload.ok !== true || !payload.story) {
+    throw new RequestError(
+      payload?.error ?? `no story ${series}/${slug}`,
+      payload?.fix ?? `GET /api/mnemora/${series}/${slug} answered without a story`,
+    );
+  }
+  return payload.story;
+}
+
+/**
+ * Fetch an authed binary (a story image) and hand back a blob URL for an
+ * <img>. an <img src> cannot carry the session Bearer token, so the image
+ * goes through fetch like every other api call -- the token rides the
+ * header, the bytes never sit on a public path. the caller revokes the
+ * URL when it unmounts. a 401 here means the gate refused the image, and
+ * the caller renders its placeholder instead of a broken-image icon.
+ */
+export async function fetchAuthedBlobUrl(path: string): Promise<string> {
+  const url = apiUrl(path);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      signal: controller.signal,
+      headers: { ...authHeaders() },
+    });
+  } catch (err) {
+    const error = err as Error;
+    if (error.name === 'AbortError') {
+      throw new RequestError(`image did not answer within ${REQUEST_TIMEOUT_MS}ms`, `GET ${url} hung.`);
+    }
+    throw new RequestError('cannot reach the monitor api', `GET ${url} failed: ${error.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!response.ok) {
+    const text = (await response.text().catch(() => '')).slice(0, 300);
+    throw new RequestError(
+      `image answered HTTP ${response.status}`,
+      `GET ${url}\n${text || '(empty body)'}`,
+    );
+  }
+  return URL.createObjectURL(await response.blob());
+}
+
+// ---- outlook device-code import --------------------------------------------
+
+/** what POST /api/outlook/device-start answers: the user code + where to
+ *  type it. the device_code itself never appears here -- it rides a sealed
+ *  httpOnly cookie the browser never sees. */
+export interface OutlookDeviceStart {
+  ok: boolean;
+  user_code: string;
+  verification_uri: string;
+  verification_uri_complete: string | null;
+  expires_in: number;
+  interval: number;
+}
+
+/** one poll of GET /api/outlook/device-status. */
+export type OutlookDeviceStatus =
+  | { ok: true; status: 'pending'; retryIn?: number }
+  | { ok: true; status: 'done'; email: string }
+  | { ok: true; status: 'expired' | 'denied'; error?: string };
+
+/** start one device-code flow. a non-2xx body is { error, fix } JSON and
+ *  surfaces as a RequestError -- the panel prints microsoft's own reason
+ *  (AADSTS70002 while the upstream client stays broken) instead of a
+ *  generic failure. */
+export function startOutlookDevice(): Promise<OutlookDeviceStart> {
+  return postJson<OutlookDeviceStart>('/api/outlook/device-start');
+}
+
+/** one poll. throws RequestError on a hard failure (no cookie, sealed
+ *  session unreadable); pending/done/expired/denied arrive as 200 JSON. */
+export async function pollOutlookDeviceStatus(): Promise<OutlookDeviceStatus> {
+  const payload = (await getJson('/api/outlook/device-status')) as OutlookDeviceStatus | null;
+  if (!payload || payload.ok !== true || typeof payload.status !== 'string') {
+    throw new RequestError(
+      'device-status returned an unusable payload',
+      'GET /api/outlook/device-status answered ok but without a status',
+    );
+  }
+  return payload;
 }
 
 /** One bounded read of a workflow's log: `since` = the nextOffset from the
@@ -362,7 +851,486 @@ export async function syncVault(): Promise<VaultSyncPayload> {
   return payload as VaultSyncPayload;
 }
 
+// ---- vault unlock approvals (relay model) ----------------------------------
+// The monitor-based approval queue the engine owns: a device asks for an
+// unlock, the shell approves it here, the device polls the engine for the
+// ciphertext. The shell NEVER sees a master password in plaintext and NEVER
+// receives ciphertext back -- approve() sends only the ciphertext the
+// browser encrypted with the request's RSA-2048 public key (see
+// VaultStatus.tsx), and the list/get routes are scrubbed of any ciphertext
+// field by the api relay before they reach this page.
+
+export type VaultUnlockRequestStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'completed';
+
+export interface VaultUnlockRequest {
+  sid: string;
+  status: VaultUnlockRequestStatus;
+  code: string | null;
+  /** base64 SPKI RSA-2048 public key, for the in-browser encryption. null
+   *  on rows the engine sent without one -- such a request cannot be
+   *  approved from here, and the panel says so loudly instead of offering
+   *  a form that can never work. */
+  publicKey: string | null;
+  host: string | null;
+  agent: string | null;
+  model: string | null;
+  ctx: string | null;
+  deviceId: string | null;
+  ttlMinutes: number | null;
+  requestedAt: string | null;
+  expiresAt: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  deniedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface VaultUnlockRequestsPayload {
+  ok?: boolean;
+  pending: VaultUnlockRequest[];
+  recent: VaultUnlockRequest[];
+}
+
+/** the engine's list shape is its own (the engine half is built in parallel
+ *  with this contract): accept { requests: [] } (split by status here),
+ *  { pending: [], recent: [] }, or a bare array -- and refuse anything else
+ *  loudly instead of rendering "no requests" for a payload this code did
+ *  not understand. */
+function asUnlockRequest(row: unknown): VaultUnlockRequest | null {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  const r = row as Record<string, unknown>;
+  if (typeof r['sid'] !== 'string' || r['sid'].length === 0) return null;
+  if (typeof r['status'] !== 'string') return null;
+  const status = r['status'] as string;
+  if (!['pending', 'approved', 'denied', 'expired', 'completed'].includes(status)) return null;
+  const str = (key: string): string | null => (typeof r[key] === 'string' ? (r[key] as string) : null);
+  const num = (key: string): number | null => (typeof r[key] === 'number' ? (r[key] as number) : null);
+  return {
+    sid: r['sid'] as string,
+    status: status as VaultUnlockRequestStatus,
+    code: str('code'),
+    publicKey: str('publicKey') ?? str('public_key'),
+    host: str('host'),
+    agent: str('agent'),
+    model: str('model'),
+    ctx: str('ctx'),
+    deviceId: str('deviceId') ?? str('device_id'),
+    ttlMinutes: num('ttlMinutes') ?? num('ttl_minutes'),
+    requestedAt: str('requestedAt') ?? str('requested_at'),
+    expiresAt: str('expiresAt') ?? str('expires_at'),
+    approvedBy: str('approvedBy') ?? str('approved_by'),
+    approvedAt: str('approvedAt') ?? str('approved_at'),
+    deniedAt: str('deniedAt') ?? str('denied_at'),
+    completedAt: str('completedAt') ?? str('completed_at'),
+  };
+}
+
+function normalizeUnlockRequests(payload: unknown): VaultUnlockRequestsPayload | null {
+  const rows = (value: unknown): VaultUnlockRequest[] | null => {
+    if (!Array.isArray(value)) return null;
+    const out: VaultUnlockRequest[] = [];
+    for (const row of value) {
+      const parsed = asUnlockRequest(row);
+      if (!parsed) return null;
+      out.push(parsed);
+    }
+    return out;
+  };
+  if (Array.isArray(payload)) {
+    const all = rows(payload);
+    if (all === null) return null;
+    return { pending: all.filter((r) => r.status === 'pending'), recent: all.filter((r) => r.status !== 'pending') };
+  }
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as Record<string, unknown>;
+  if (Array.isArray(p['requests'])) {
+    const all = rows(p['requests']);
+    if (all === null) return null;
+    return {
+      pending: all.filter((r) => r.status === 'pending'),
+      recent: all.filter((r) => r.status !== 'pending'),
+    };
+  }
+  if (Array.isArray(p['pending']) || Array.isArray(p['recent'])) {
+    const pending = rows(p['pending'] ?? []);
+    const recent = rows(p['recent'] ?? []);
+    if (pending === null || recent === null) return null;
+    return { pending, recent };
+  }
+  return null;
+}
+
+/** Pending + recent unlock requests, live from the engine via the api relay.
+ *  A request that expired or was approved elsewhere vanishes from `pending`
+ *  on the next poll -- the panel renders exactly this list, never a cached
+ *  row of its own. */
+export async function fetchVaultUnlockRequests(): Promise<VaultUnlockRequestsPayload> {
+  const url = apiUrl('/api/vault/unlock-requests');
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { accept: 'application/json' } });
+  } catch (err) {
+    throw new RequestError('cannot reach the monitor api', `GET ${url} failed: ${(err as Error).message}`);
+  }
+  const payload = (await response.json().catch(() => null)) as
+    | ({ ok?: boolean; error?: string; fix?: string } & Record<string, unknown>)
+    | null;
+  if (!response.ok || !payload) {
+    throw new RequestError(
+      payload?.error ?? `unlock requests answered HTTP ${response.status}`,
+      payload?.fix ?? `GET ${url} returned ${response.status} with no reason body.`,
+    );
+  }
+  const normalized = normalizeUnlockRequests(payload);
+  if (!normalized) {
+    throw new RequestError(
+      'unlock requests returned an unusable payload',
+      `GET ${url} answered ok but without requests[] / pending[]+recent[]: ${JSON.stringify(payload)?.slice(0, 300) ?? 'nothing'}`,
+    );
+  }
+  return normalized;
+}
+
+export interface VaultUnlockApprovalResult {
+  ok?: boolean;
+  status?: string;
+  message?: string;
+}
+
+/** Approve one request: send ONLY the ciphertext (already RSA-OAEP encrypted
+ *  in the browser). The master password never travels in this call -- not in
+ *  plaintext, not in any other field. */
+export async function approveVaultUnlockRequest(sid: string, ciphertext: string): Promise<VaultUnlockApprovalResult> {
+  const result = await postJson<VaultUnlockApprovalResult>(
+    `/api/vault/unlock-requests/${encodeURIComponent(sid)}/ciphertext`,
+    { ciphertext },
+  );
+  if (!result || typeof result !== 'object') {
+    throw new RequestError(
+      'unlock approval returned an unusable payload',
+      `POST /api/vault/unlock-requests/${sid}/ciphertext answered ok but without a result object`,
+    );
+  }
+  return result;
+}
+
+/** Deny one request. The api stamps the signed-in user as the denier. */
+export async function denyVaultUnlockRequest(sid: string): Promise<VaultUnlockApprovalResult> {
+  const result = await postJson<VaultUnlockApprovalResult>(
+    `/api/vault/unlock-requests/${encodeURIComponent(sid)}/deny`,
+    {},
+  );
+  if (!result || typeof result !== 'object') {
+    throw new RequestError(
+      'unlock denial returned an unusable payload',
+      `POST /api/vault/unlock-requests/${sid}/deny answered ok but without a result object`,
+    );
+  }
+  return result;
+}
+
+export interface VaultApprovalStatus {
+  ok: boolean;
+  /** queue counts when the engine reports them; absent means the engine's
+   *  status shape did not carry them, and the panel says so instead of
+   *  inventing a number. */
+  pending?: number | null;
+  [key: string]: unknown;
+}
+
+/** The engine relay's own status (GET /api/vault/status on the engine).
+ *  Local /api/vault/status is the bitwarden cli's answer and is untouched --
+ *  this is the queue's health, not the cli's. */
+export async function fetchVaultApprovalStatus(): Promise<VaultApprovalStatus> {
+  const url = apiUrl('/api/vault/engine-status');
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { accept: 'application/json' } });
+  } catch (err) {
+    throw new RequestError('cannot reach the monitor api', `GET ${url} failed: ${(err as Error).message}`);
+  }
+  const payload = (await response.json().catch(() => null)) as
+    | ({ ok?: boolean; error?: string; fix?: string } & Partial<VaultApprovalStatus>)
+    | null;
+  if (!response.ok || !payload || typeof payload !== 'object') {
+    throw new RequestError(
+      payload?.error ?? `engine vault status answered HTTP ${response.status}`,
+      payload?.fix ?? `GET ${url} returned ${response.status} with no reason body.`,
+    );
+  }
+  return { ok: true, ...payload } as VaultApprovalStatus;
+}
+
+export interface VaultDeviceStatusRow {
+  id: string;
+  name: string;
+  ip: string | null;
+  online: boolean;
+  state: 'unlocked' | 'locked' | 'offline' | 'error';
+  remainingMinutes: number | null;
+  ttlMinutes: number | null;
+  detail: string;
+}
+
+// ---- vault login approvals -------------------------------------------------
+// Same shapes as the unlock queue, plus the target email on every row.
+// The approve payload is ONE ciphertext: the {"pw", "totp"} JSON the
+// shell encrypted in-browser to the request's public key (see
+// VaultStatus.tsx LoginApprovals). The master password and the TOTP
+// code never travel in this call -- not in plaintext, not in any
+// other field.
+
+export type VaultLoginRequestStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'completed';
+
+export interface VaultLoginRequest {
+  sid: string;
+  status: VaultLoginRequestStatus;
+  code: string | null;
+  /** base64 SPKI RSA-2048 public key, for the in-browser encryption. null
+   *  on rows the engine sent without one -- such a request cannot be
+   *  approved from here, and the panel says so loudly instead of offering
+   *  a form that can never work. */
+  publicKey: string | null;
+  /** the Bitwarden account this device wants to log in as. the panel
+   *  shows it with a LOGIN badge, and the operator must check it
+   *  before approving -- a login for the wrong mailbox is a login
+   *  into the wrong vault. */
+  email: string | null;
+  host: string | null;
+  agent: string | null;
+  model: string | null;
+  ctx: string | null;
+  deviceId: string | null;
+  ttlMinutes: number | null;
+  requestedAt: string | null;
+  expiresAt: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  deniedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface VaultLoginRequestsPayload {
+  ok?: boolean;
+  pending: VaultLoginRequest[];
+  recent: VaultLoginRequest[];
+}
+
+/** Same tolerant shape handling as the unlock normalizer: accept
+ *  { requests: [] }, { pending: [], recent: [] }, or a bare array --
+ *  and refuse anything else loudly instead of rendering "no requests"
+ *  for a payload this code did not understand. */
+function asLoginRequest(row: unknown): VaultLoginRequest | null {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null;
+  const r = row as Record<string, unknown>;
+  if (typeof r['sid'] !== 'string' || r['sid'].length === 0) return null;
+  if (typeof r['status'] !== 'string') return null;
+  const status = r['status'] as string;
+  if (!['pending', 'approved', 'denied', 'expired', 'completed'].includes(status)) return null;
+  const str = (key: string): string | null => (typeof r[key] === 'string' ? (r[key] as string) : null);
+  const num = (key: string): number | null => (typeof r[key] === 'number' ? (r[key] as number) : null);
+  return {
+    sid: r['sid'] as string,
+    status: status as VaultLoginRequestStatus,
+    code: str('code'),
+    publicKey: str('publicKey') ?? str('public_key'),
+    email: str('email'),
+    host: str('host'),
+    agent: str('agent'),
+    model: str('model'),
+    ctx: str('ctx'),
+    deviceId: str('deviceId') ?? str('device_id'),
+    ttlMinutes: num('ttlMinutes') ?? num('ttl_minutes'),
+    requestedAt: str('requestedAt') ?? str('requested_at'),
+    expiresAt: str('expiresAt') ?? str('expires_at'),
+    approvedBy: str('approvedBy') ?? str('approved_by'),
+    approvedAt: str('approvedAt') ?? str('approved_at'),
+    deniedAt: str('deniedAt') ?? str('denied_at'),
+    completedAt: str('completedAt') ?? str('completed_at'),
+  };
+}
+
+function normalizeLoginRequests(payload: unknown): VaultLoginRequestsPayload | null {
+  const rows = (value: unknown): VaultLoginRequest[] | null => {
+    if (!Array.isArray(value)) return null;
+    const out: VaultLoginRequest[] = [];
+    for (const row of value) {
+      const parsed = asLoginRequest(row);
+      if (!parsed) return null;
+      out.push(parsed);
+    }
+    return out;
+  };
+  if (Array.isArray(payload)) {
+    const all = rows(payload);
+    if (all === null) return null;
+    return { pending: all.filter((r) => r.status === 'pending'), recent: all.filter((r) => r.status !== 'pending') };
+  }
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as Record<string, unknown>;
+  if (Array.isArray(p['requests'])) {
+    const all = rows(p['requests']);
+    if (all === null) return null;
+    return {
+      pending: all.filter((r) => r.status === 'pending'),
+      recent: all.filter((r) => r.status !== 'pending'),
+    };
+  }
+  if (Array.isArray(p['pending']) || Array.isArray(p['recent'])) {
+    const pending = rows(p['pending'] ?? []);
+    const recent = rows(p['recent'] ?? []);
+    if (pending === null || recent === null) return null;
+    return { pending, recent };
+  }
+  return null;
+}
+
+/** Pending + recent login requests, live from the engine via the api relay.
+ *  A request that expired or was approved elsewhere vanishes from `pending`
+ *  on the next poll -- the panel renders exactly this list, never a cached
+ *  row of its own. */
+export async function fetchVaultLoginRequests(): Promise<VaultLoginRequestsPayload> {
+  const url = apiUrl('/api/vault/login-requests');
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { accept: 'application/json' } });
+  } catch (err) {
+    throw new RequestError('cannot reach the monitor api', `GET ${url} failed: ${(err as Error).message}`);
+  }
+  const payload = (await response.json().catch(() => null)) as
+    | ({ ok?: boolean; error?: string; fix?: string } & Record<string, unknown>)
+    | null;
+  if (!response.ok || !payload) {
+    throw new RequestError(
+      payload?.error ?? `login requests answered HTTP ${response.status}`,
+      payload?.fix ?? `GET ${url} returned ${response.status} with no reason body.`,
+    );
+  }
+  const normalized = normalizeLoginRequests(payload);
+  if (!normalized) {
+    throw new RequestError(
+      'login requests returned an unusable payload',
+      `GET ${url} answered ok but without requests[] / pending[]+recent[]: ${JSON.stringify(payload)?.slice(0, 300) ?? 'nothing'}`,
+    );
+  }
+  return normalized;
+}
+
+export interface VaultLoginApprovalResult {
+  ok?: boolean;
+  status?: string;
+  message?: string;
+}
+
+/** Approve one login request: send ONLY the ciphertext (already RSA-OAEP
+ *  encrypted in the browser -- the {"pw", "totp"} JSON). The master
+ *  password and the TOTP code never travel in this call. */
+export async function approveVaultLoginRequest(sid: string, ciphertext: string): Promise<VaultLoginApprovalResult> {
+  const result = await postJson<VaultLoginApprovalResult>(
+    `/api/vault/login-requests/${encodeURIComponent(sid)}/ciphertext`,
+    { ciphertext },
+  );
+  if (!result || typeof result !== 'object') {
+    throw new RequestError(
+      'login approval returned an unusable payload',
+      `POST /api/vault/login-requests/${sid}/ciphertext answered ok but without a result object`,
+    );
+  }
+  return result;
+}
+
+/** Deny one login request. The api stamps the signed-in user as the denier. */
+export async function denyVaultLoginRequest(sid: string): Promise<VaultLoginApprovalResult> {
+  const result = await postJson<VaultLoginApprovalResult>(
+    `/api/vault/login-requests/${encodeURIComponent(sid)}/deny`,
+    {},
+  );
+  if (!result || typeof result !== 'object') {
+    throw new RequestError(
+      'login denial returned an unusable payload',
+      `POST /api/vault/login-requests/${sid}/deny answered ok but without a result object`,
+    );
+  }
+  return result;
+}
+
+/** The login queue's counts (GET /api/vault/login-status on the engine,
+ *  via /api/vault/login-engine-status on the relay). Same shape as the
+ *  unlock queue's status: { pending, ... } when the engine reports
+ *  them, absent otherwise. */
+export async function fetchVaultLoginApprovalStatus(): Promise<VaultApprovalStatus> {
+  const url = apiUrl('/api/vault/login-engine-status');
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { accept: 'application/json' } });
+  } catch (err) {
+    throw new RequestError('cannot reach the monitor api', `GET ${url} failed: ${(err as Error).message}`);
+  }
+  const payload = (await response.json().catch(() => null)) as
+    | ({ ok?: boolean; error?: string; fix?: string } & Partial<VaultApprovalStatus>)
+    | null;
+  if (!response.ok || !payload || typeof payload !== 'object') {
+    throw new RequestError(
+      payload?.error ?? `engine login vault status answered HTTP ${response.status}`,
+      payload?.fix ?? `GET ${url} returned ${response.status} with no reason body.`,
+    );
+  }
+  return { ok: true, ...payload } as VaultApprovalStatus;
+}
+
+export interface VaultDevicesStatusPayload {
+  ok: true;
+  devices: VaultDeviceStatusRow[];
+  checkedAt: string;
+}
+
+export async function fetchVaultDevicesStatus(): Promise<VaultDevicesStatusPayload> {
+  const url = apiUrl('/api/vault/devices-status');
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { accept: 'application/json' } });
+  } catch (err) {
+    throw new RequestError('cannot reach the monitor api', `GET ${url} failed: ${(err as Error).message}`);
+  }
+  const payload = (await response.json().catch(() => null)) as
+    | (VaultDevicesStatusPayload & { error?: string; fix?: string })
+    | null;
+  if (!response.ok || !payload || !Array.isArray(payload.devices)) {
+    throw new RequestError(
+      payload?.error ?? `vault devices status answered HTTP ${response.status}`,
+      payload?.fix ?? `GET ${url} returned ${response.status} with no reason body.`,
+    );
+  }
+  return payload;
+}
+
 // ---- minimax code accounts -------------------------------------------------
+
+export interface MinimaxInstallDeviceRow {
+  id: string;
+  name: string;
+  ip: string | null;
+  online: boolean;
+  installed: boolean | null;
+  appRunning: boolean;
+  liveEmail: string | null;
+  detail: string;
+}
+
+export async function fetchMinimaxDevices(): Promise<{ ok: true; devices: MinimaxInstallDeviceRow[]; checkedAt: string }> {
+  const url = apiUrl('/api/minimax/devices');
+  const response = await fetch(url, { headers: { accept: 'application/json' } });
+  const payload = (await response.json().catch(() => null)) as
+    | { ok?: boolean; devices?: MinimaxInstallDeviceRow[]; checkedAt?: string; error?: string; fix?: string }
+    | null;
+  if (!response.ok || !payload || !Array.isArray(payload.devices)) {
+    throw new RequestError(
+      payload?.error ?? `minimax devices answered HTTP ${response.status}`,
+      payload?.fix ?? `GET ${url} failed`,
+    );
+  }
+  return { ok: true, devices: payload.devices, checkedAt: payload.checkedAt ?? new Date().toISOString() };
+}
 
 export interface MinimaxProfileRow {
   email: string;
@@ -443,6 +1411,10 @@ export interface MinimaxActionPayload {
    *  the switch HAS landed, so this is the proof that it did. */
   liveMatchesInstall?: boolean;
   bankedPreviousAccount?: boolean;
+  /** set by the cloud switch-live route: how the outgoing head was
+   *  banked into the db before the swap (or why the stored head was
+   *  kept instead). */
+  bankDetail?: string;
   /** set by `login` when the sign-in it is about to replace could not be banked;
    *  that account's refresh chain dies with the approval, so the panel says so. */
   bankError?: string | null;
@@ -537,6 +1509,8 @@ export interface MinimaxLoginPayload {
   ok: boolean;
   started: boolean;
   detail: string;
+  url?: string;
+  code?: string;
 }
 
 export async function startMinimaxLogin(email?: string): Promise<MinimaxLoginPayload> {
@@ -667,8 +1641,12 @@ export interface MinimaxSigninClaimPayload extends MinimaxActionPayload {
 }
 
 /** Claim one account's reward for today. A repeat claim is a safe no-op. */
-export function claimMinimaxSignin(email: string): Promise<MinimaxSigninClaimPayload> {
-  return postMinimax('/api/minimax/signin-claim', email) as Promise<MinimaxSigninClaimPayload>;
+export function claimMinimaxSignin(email: string, deviceId?: string): Promise<MinimaxSigninClaimPayload> {
+  return postJson(
+    '/api/minimax/signin-claim',
+    deviceId ? { email, deviceId } : { email },
+    180_000,
+  ) as Promise<MinimaxSigninClaimPayload>;
 }
 
 // ---- adcode accounts -------------------------------------------------------
@@ -3176,6 +4154,123 @@ export async function fetchSessions(): Promise<SessionsPayload> {
   return payload as SessionsPayload;
 }
 
+export interface DeviceRow {
+  id: string;
+  name: string;
+  hostname: string | null;
+  tailscaleIp: string | null;
+  sshUser: string | null;
+  /** ssh command to run from any tailnet device, null until the device
+   *  has joined the tailnet (no ip yet). */
+  sshCommand: string | null;
+  /** live status from the service's own tailscaled (or the tailscale
+   *  api when the daemon is down). null = neither can see the tailnet,
+   *  so the state is honestly unknown, never guessed. */
+  online: boolean | null;
+  lastSeen: string | null;
+}
+
+export interface DevicesPayload {
+  tailnet: string;
+  /** the service's own tailscaled: is the service on the tailnet. */
+  tailnetUp: boolean;
+  tailnetDetail: string;
+  tailnetSelfIp: string | null;
+  /** true when the api could ask tailscale for live status. */
+  live: boolean;
+  liveNote: string;
+  devices: DeviceRow[];
+  /** the connect flow: what to run / what to join on a new device. */
+  connect: { title: string; body: string }[];
+  checkedAt: string;
+}
+
+export async function fetchDevices(): Promise<DevicesPayload> {
+  const path = '/api/devices';
+  const payload = (await getJson(path, 20_000)) as
+    | ({ ok?: boolean; error?: string; fix?: string } & Partial<DevicesPayload>)
+    | null;
+
+  if (!payload || payload.ok !== true) {
+    throw new RequestError(
+      payload?.error ?? 'the devices list returned an unusable payload',
+      payload?.fix ?? `GET ${apiUrl(path)} answered: ${JSON.stringify(payload)?.slice(0, 300) ?? 'nothing'}`,
+    );
+  }
+  if (!Array.isArray(payload.devices)) {
+    throw new RequestError(
+      'the devices list returned no devices[] array',
+      `GET ${apiUrl(path)} answered ok but without devices[]: ${JSON.stringify(payload)?.slice(0, 300) ?? 'nothing'}`,
+    );
+  }
+  return payload as DevicesPayload;
+}
+
+export interface DeviceActionPayload {
+  ok: boolean;
+  hostname?: string;
+  message?: string;
+  capabilities?: string[];
+  checkedAt?: string;
+}
+
+/** one ssh round-trip to the device: does it answer, and as which
+ *  host. the service sshes over the tailnet itself (tailscaled in
+ *  userspace mode), so this proves the whole path end to end. */
+export function testDeviceSsh(id: string): Promise<DeviceActionPayload> {
+  return postJson<DeviceActionPayload>(`/api/devices/${encodeURIComponent(id)}/test-ssh`, {}, 30_000);
+}
+
+/** probe what the device can do for minimax work (live dir, pool dir,
+ *  helper, app running). the tags come back in the response and are
+ *  never stored -- the next probe re-checks live. */
+export function probeDeviceCapabilities(id: string): Promise<DeviceActionPayload> {
+  return postJson<DeviceActionPayload>(`/api/devices/${encodeURIComponent(id)}/capabilities`, {}, 30_000);
+}
+
+/** which account is live right now, from the db and the laptop's own
+ *  current.json -- the two must agree, and when they do not the
+ *  detail says so instead of picking one. */
+export interface MinimaxLivePayload {
+  ok: boolean;
+  liveEmail: string | null;
+  laptopProfile: string | null;
+  agree: boolean;
+  signedIn: boolean;
+  torn: boolean;
+  generation: number | null;
+  detail: string;
+}
+
+export async function fetchMinimaxLive(): Promise<MinimaxLivePayload> {
+  const path = '/api/minimax/live';
+  const payload = (await getJson(path, 30_000)) as
+    | ({ ok?: boolean; error?: string; fix?: string } & Partial<MinimaxLivePayload>)
+    | null;
+  if (!payload || payload.ok !== true) {
+    throw new RequestError(
+      payload?.error ?? 'the live account read returned an unusable payload',
+      payload?.fix ?? `GET ${apiUrl(path)} answered: ${JSON.stringify(payload)?.slice(0, 300) ?? 'nothing'}`,
+    );
+  }
+  return payload as MinimaxLivePayload;
+}
+
+/** switch the LIVE account from the cloud: banks the outgoing head
+ *  into the db first, renews the target when lapsed, flips is_live,
+ *  then installs the target chain into the laptop's live files over
+ *  ssh and verifies the app picks it up. */
+export function switchMinimaxAccountLive(email: string): Promise<MinimaxActionPayload> {
+  return postMinimax('/api/minimax/switch-live', email);
+}
+
+/** one-time live-head sync: capture the laptop's live chain into the
+ *  db (owner='cloud', is_live=true). no rotation happens -- the head
+ *  is copied as-is. */
+export function syncMinimaxLiveHead(): Promise<MinimaxActionPayload> {
+  return postMinimax('/api/minimax/live-sync', null);
+}
+
 export interface ResumeResult {
   launched: boolean;
   command: string;
@@ -3259,4 +4354,143 @@ export async function startSession(cwd?: string): Promise<{ cwd: string; command
     );
   }
   return { cwd: payload.cwd ?? '', command: payload.command ?? '', detail: payload.detail ?? '' };
+}
+
+// ---- mails overview --------------------------------------------------------
+// port of Wopr lib/mail.ts EngineAccount (the mail agent owns
+// apps/api/src/mail.ts serving GET /api/mail/accounts; this only reads it).
+
+export interface EngineAccount {
+  key: string;
+  email: string;
+  provider: string;
+  historyId: string | null;
+  watchExpiration: number | null;
+  lastSyncAt: string | null;
+  lastSyncError: string | null;
+}
+
+export interface AccountProviderBreakdown {
+  gmail: number;
+  outlook: number;
+  proton: number;
+  yahoo: number;
+  other: number;
+}
+
+export function accountProviderBreakdown(accounts: EngineAccount[]): AccountProviderBreakdown {
+  const out: AccountProviderBreakdown = { gmail: 0, outlook: 0, proton: 0, yahoo: 0, other: 0 };
+  for (const a of accounts) {
+    if (a.provider === 'gmail') out.gmail += 1;
+    else if (a.provider === 'outlook') out.outlook += 1;
+    else if (a.provider === 'proton') out.proton += 1;
+    else if (a.provider === 'yahoo') out.yahoo += 1;
+    else out.other += 1;
+  }
+  return out;
+}
+
+/** enrolled mailboxes + sync state, via the mail agent's route. the route
+ *  answers { accounts: [...] } (the engine's shape); a bare array is
+ *  accepted too, so the component never breaks on a wrapper change. */
+export async function fetchMailAccounts(): Promise<EngineAccount[]> {
+  const payload = (await getJson('/api/mail/accounts')) as
+    | { accounts?: unknown; error?: string }
+    | unknown[]
+    | null;
+  const accounts = Array.isArray(payload) ? payload : payload?.accounts;
+  if (!Array.isArray(accounts)) {
+    throw new RequestError(
+      'mail accounts returned an unusable payload',
+      `GET /api/mail/accounts answered ok but without accounts[]: ${JSON.stringify(payload)?.slice(0, 300) ?? 'nothing'}`,
+    );
+  }
+  return accounts as EngineAccount[];
+}
+
+// ---- pulse -----------------------------------------------------------------
+
+export interface PulseConfigPayload {
+  ok: boolean;
+  configured: boolean;
+  url: string | null;
+  fix: string | null;
+}
+
+/** the Grafana embed URL, from the server env (never a build var). when
+ *  unconfigured the payload still answers 200 with configured:false --
+ *  the tab renders the loud "not configured" panel from `fix`. */
+export async function fetchPulseConfig(): Promise<PulseConfigPayload> {
+  const payload = (await getJson('/api/pulse/config')) as Partial<PulseConfigPayload> | null;
+  if (!payload || typeof payload.configured !== 'boolean') {
+    throw new RequestError(
+      'pulse config returned an unusable payload',
+      `GET /api/pulse/config answered ok but without configured: ${JSON.stringify(payload)?.slice(0, 300) ?? 'nothing'}`,
+    );
+  }
+  return {
+    ok: true,
+    configured: payload.configured,
+    url: typeof payload.url === 'string' ? payload.url : null,
+    fix: typeof payload.fix === 'string' ? payload.fix : null,
+  };
+}
+
+// ---- api keys --------------------------------------------------------------
+// port of Wopr's ApiKeysClient ApiKeyRow (list never shows hashes; the raw
+// secret arrives only in the create answer, once).
+
+export interface ApiKeyRow {
+  keyId: string;
+  name: string;
+  scopes: string[];
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface CreatedApiKey {
+  ok: boolean;
+  keyId: string;
+  key: string;
+  scopes: string[];
+  expiresAt: string | null;
+}
+
+export async function fetchApiKeys(): Promise<ApiKeyRow[]> {
+  const payload = (await getJson('/api/apikeys')) as { keys?: unknown } | null;
+  if (!payload || !Array.isArray(payload.keys)) {
+    throw new RequestError(
+      'api keys returned an unusable payload',
+      `GET /api/apikeys answered ok but without keys[]: ${JSON.stringify(payload)?.slice(0, 300) ?? 'nothing'}`,
+    );
+  }
+  return payload.keys as ApiKeyRow[];
+}
+
+/** create a key. the raw secret is in the answer exactly once -- the
+ *  caller shows it a single time and the server forgets it. */
+export async function createApiKey(
+  name: string,
+  scopes: string[],
+  expiresAt: string | null,
+): Promise<CreatedApiKey> {
+  const payload = await postJson<CreatedApiKey>('/api/apikeys', { name, scopes, expiresAt });
+  if (!payload || typeof payload.key !== 'string' || typeof payload.keyId !== 'string') {
+    throw new RequestError(
+      'create key returned an unusable payload',
+      `POST /api/apikeys answered ok but without key/keyId: ${JSON.stringify(payload)?.slice(0, 300) ?? 'nothing'}`,
+    );
+  }
+  return payload;
+}
+
+/** revoke a key. final -- there is no un-revoke; rotate instead. */
+export async function revokeApiKey(keyId: string): Promise<{ ok: boolean; keyId: string; revokedAt?: string }> {
+  return postJson<{ ok: boolean; keyId: string; revokedAt?: string }>(
+    `/api/apikeys/${encodeURIComponent(keyId)}/revoke`,
+    {},
+  );
 }

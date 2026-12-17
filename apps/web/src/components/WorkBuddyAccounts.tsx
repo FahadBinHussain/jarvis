@@ -14,7 +14,6 @@ import {
 import { cx } from '../cx';
 import { readPosition, writePosition } from '../persist';
 import Notice from './Notice';
-import { RefreshIcon } from './icons';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 /**
@@ -334,16 +333,6 @@ export default function WorkBuddyAccounts({ active }: { active: boolean }): Reac
           </button>
         )}
         <LastUpdatedBadge checkedAt={data.checkedAt} loading={busy} />
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => void load()}
-          disabled={busy}
-          title="re-run status-all now"
-        >
-          <RefreshIcon spinning={busy} />
-          <span className="sr-only">refresh workbuddy accounts</span>
-        </button>
       </div>
 
       {banner && (

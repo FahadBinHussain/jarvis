@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "jarvis: a personal ecosystem monitor \u2014 a shell that composes local services behind one contract",
+  "description": "ecosystem monitor: a shell that composes local services behind one contract",
   "scripts": {
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r build",

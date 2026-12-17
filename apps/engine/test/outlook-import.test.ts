@@ -30,6 +30,8 @@ const baseCfg: EngineConfig = {
   pubsubVerificationToken: 'test-token',
   sharedSecret: 'test-shared',
   catchupIntervalMs: 60_000,
+  gmailCatchupIntervalMs: 30 * 60_000,
+  outlookFullIntervalMs: 30 * 60_000,
   watchRenewWindowMs: 60_000,
   initialSyncLimit: 10,
   shellBaseUrl: 'https://shell.example.com',

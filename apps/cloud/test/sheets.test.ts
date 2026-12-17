@@ -13,7 +13,6 @@ import {
   moveColumn,
   moveRow,
   moveSheet,
-  refreshEnrolledCells,
   renameColumn,
   renameSheet,
   sortRows,
@@ -266,49 +265,6 @@ describe('applyLiveEnrollment', () => {
   it('leaves a workbook without an accounts sheet alone', () => {
     const wb: Workbook = { sheets: [createSheet('Plain', ['a'])] };
     expect(applyLiveEnrollment(wb, new Set(['a@example.com']))).toEqual(wb);
-  });
-});
-
-describe('refreshEnrolledCells', () => {
-  it('copies enrolled cells from the cloud workbook and leaves everything else alone', () => {
-    const { wb, id } = accountsWorkbook();
-    const cloud: Workbook = {
-      sheets: wb.sheets.map((s, i) =>
-        i === 0
-          ? {
-              ...s,
-              rows: [
-                { ...s.rows[0]!, cells: { ...s.rows[0]!.cells, [id('enrolled')]: 'yes' } },
-                {
-                  ...s.rows[1]!,
-                  cells: { ...s.rows[1]!.cells, [id('enrolled')]: 'no', [id('status')]: 'active' },
-                },
-                ...s.rows.slice(2),
-                { id: 'r-new', cells: { [id('email')]: 'new@example.com', [id('enrolled')]: 'yes' } },
-              ],
-            }
-          : s,
-      ),
-    };
-    const out = refreshEnrolledCells(wb, cloud);
-    const rows = out.sheets[0]!.rows;
-    expect(rows[0]!.cells[id('enrolled')]).toBe('yes'); // was no
-    expect(rows[1]!.cells[id('enrolled')]).toBe('no'); // was yes
-    expect(rows[1]!.cells[id('status')]).toBe('deleted'); // the cloud's status change is ignored
-    expect(rows[2]!.cells[id('enrolled')]).toBe('unknown'); // untouched
-    expect(rows).toHaveLength(4); // the cloud's extra row is not added
-    expect(out.sheets).toHaveLength(2); // no new sheets
-    expect(out.sheets[1]).toBe(wb.sheets[1]); // the Telegram sheet is untouched
-  });
-
-  it('returns the same workbook when nothing changed', () => {
-    const { wb } = accountsWorkbook();
-    expect(refreshEnrolledCells(wb, wb)).toBe(wb);
-  });
-
-  it('leaves a workbook without an accounts sheet alone', () => {
-    const wb: Workbook = { sheets: [createSheet('Plain', ['a'])] };
-    expect(refreshEnrolledCells(wb, wb)).toBe(wb);
   });
 });
 

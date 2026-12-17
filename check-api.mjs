@@ -290,6 +290,98 @@ await check('vault sync is POST only', '/api/vault/sync', 405, (t) => {
   return null;
 });
 
+// ---- vault unlock approvals (relay model) ---------------------------------
+// the queue the engine owns, proxied for the shell. the engine half is built
+// in parallel, so the list read accepts EITHER healthy answer: a 200 carrying
+// the queue, or a 502 carrying { error, fix } when the engine is down or
+// unconfigured. what fails it in both cases is a ciphertext leaking into a
+// list response -- the relay strips that field before the shell ever sees it,
+// and the check proves it on the raw bytes, not on a parsed shape.
+await check('vault approvals list', '/api/vault/unlock-requests', null, (t, res) => {
+  let data;
+  try {
+    data = JSON.parse(t);
+  } catch {
+    return `not json: ${t.slice(0, 200)}`;
+  }
+  if (t.includes('"ciphertext"')) return 'a ciphertext field leaked into the approvals list -- the relay must strip it';
+  if (res.status === 502) {
+    if (data.ok !== false) return 'an engine failure should carry ok:false';
+    if (!data.error || !data.fix) return 'an engine failure must name the error and the fix';
+    return null;
+  }
+  if (res.status !== 200) return `status ${res.status}, wanted 200 or 502 (engine down)`;
+  const hasRequests = Array.isArray(data.requests);
+  const hasSplit = Array.isArray(data.pending) && Array.isArray(data.recent);
+  const isBare = Array.isArray(data);
+  if (!hasRequests && !hasSplit && !isBare) {
+    return `approvals list has neither requests[] nor pending[]+recent[]: ${t.slice(0, 200)}`;
+  }
+  const rows = isBare ? data : (data.requests ?? [...(data.pending ?? []), ...(data.recent ?? [])]);
+  for (const row of rows) {
+    if (!row.sid || typeof row.status !== 'string') return `an approval row is missing sid/status: ${JSON.stringify(row).slice(0, 160)}`;
+    if (!['pending', 'approved', 'denied', 'expired', 'completed'].includes(row.status)) {
+      return `approval ${row.sid} has an unknown status ${JSON.stringify(row.status)}`;
+    }
+    if ('ciphertext' in row) return `approval ${row.sid} carries a ciphertext field`;
+  }
+  return null;
+});
+
+// the ciphertext fetch is a GET by design (the device's one-time
+// fetch), device-authenticated end to end: with no device key the
+// ENGINE answers 401 {error, fix} through the proxy -- never a 405,
+// and never a ciphertext. a GET must still never APPROVE anything:
+// the approve is the POST on this same path, and that stays
+// POST-only + origin-gated (the deny check below pins the same
+// guard for deny).
+await check('vault approvals ciphertext fetch needs a device key', '/api/vault/unlock-requests/mf-vault-check/ciphertext', 401, (t) => {
+  let data;
+  try {
+    data = JSON.parse(t);
+  } catch {
+    return `not json: ${t.slice(0, 200)}`;
+  }
+  if (!data.error || !data.fix) return 'a refused fetch must name the error and the fix';
+  if (t.includes('"ciphertext"')) return 'a refused fetch must not carry a ciphertext';
+  return null;
+});
+
+// denying is state-changing too (it tells a waiting device no), so the same
+// guard applies -- a GET must not deny anything.
+await check('vault approvals deny is POST only', '/api/vault/unlock-requests/mf-vault-check/deny', 405, (t) => {
+  let data;
+  try {
+    data = JSON.parse(t);
+  } catch {
+    return `not json: ${t.slice(0, 200)}`;
+  }
+  if (data.ok !== false) return 'a refused denial should carry ok:false';
+  if (!data.fix) return 'a refused denial must name the fix';
+  return null;
+});
+
+// the engine relay's own status. local /api/vault/status stays the cli's
+// answer -- this is the queue's health. same two healthy answers as the list:
+// 200 with a payload, or 502 with { error, fix } when the engine is down.
+await check('vault engine status', '/api/vault/engine-status', null, (t, res) => {
+  let data;
+  try {
+    data = JSON.parse(t);
+  } catch {
+    return `not json: ${t.slice(0, 200)}`;
+  }
+  if (t.includes('"ciphertext"')) return 'a ciphertext field leaked into the engine status -- the relay must strip it';
+  if (res.status === 502) {
+    if (data.ok !== false) return 'an engine failure should carry ok:false';
+    if (!data.error || !data.fix) return 'an engine failure must name the error and the fix';
+    return null;
+  }
+  if (res.status !== 200) return `status ${res.status}, wanted 200 or 502 (engine down)`;
+  if (typeof data !== 'object' || data === null) return 'engine status is not an object';
+  return null;
+});
+
 // ---- patch monitor -------------------------------------------------------
 // this is the one section whose red is a finding rather than a broken probe: a
 // watched binary that stopped carrying its sentinel bytes means a vendor (or

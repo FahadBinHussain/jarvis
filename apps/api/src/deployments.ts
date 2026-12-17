@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process';
 import { existsSync, statSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { getDevice } from './devices.js';
+import { runPowerShell } from './device-ssh.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -10,8 +12,12 @@ const VERCEL_SCRIPT = 'C:\\Users\\Admin\\Downloads\\automata-private\\vercel.com
 const RENDER_SCRIPT = 'C:\\Users\\Admin\\Downloads\\automata-private\\render.com\\render-services-table.ps1';
 const BITWARDEN_SESSION = join(process.env.APPDATA ?? '', 'mainframe\\accounts\\bitwarden\\session.key');
 
-const VERCEL_CACHE_TTL_MS = 25_000;
-const RENDER_CACHE_TTL_MS = 25_000;
+// 120s, not 25s: every refresh is an ssh session to laptop-main
+// running a fleet script, and on render that egress is billed
+// against the 5 GB/mo hobby bandwidth cap (2026-12-17). fleet
+// state two minutes old is fine; the tab badge says the age.
+const VERCEL_CACHE_TTL_MS = 120_000;
+const RENDER_CACHE_TTL_MS = 120_000;
 const SESSION_TTL_MS = 60 * 60 * 1000;
 
 export class DeploymentsError extends Error {
@@ -131,36 +137,74 @@ function isVaultUnlocked(): boolean {
   }
 }
 
-async function fetchVercel(): Promise<VercelReport> {
-  if (!existsSync(VERCEL_SCRIPT)) {
-    throw new DeploymentsError(
-      `missing script: ${VERCEL_SCRIPT}`,
-      'ensure vercel-usage-table.ps1 is cloned in automata-private/vercel.com',
-    );
-  }
-
-  if (!isVaultUnlocked()) {
-    return {
-      vaultLocked: true,
-      ok: false,
-      accounts: [],
-      projects: [],
-      blocked: [],
-      totalAccounts: 0,
-      totalProjects: 0,
-      blockedProjects: 0,
-      totalDeploys30d: 0,
-      checkedAt: new Date().toISOString(),
-      notice: 'Vault is locked. Vercel API tokens require Bitwarden to be unlocked.',
-    };
-  }
-
-  try {
+async function runDeploymentsScript(
+  scriptPath: string,
+  label: string,
+): Promise<{ vaultLocked: true } | { vaultLocked: false; stdout: string }> {
+  if (existsSync(scriptPath)) {
+    if (!isVaultUnlocked()) return { vaultLocked: true };
     const { stdout } = await execFileAsync(
       SHELL,
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', VERCEL_SCRIPT, '-Json'],
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-Json'],
       { timeout: 90_000, maxBuffer: 10 * 1024 * 1024 },
     );
+    return { vaultLocked: false, stdout };
+  }
+
+  const dev = await getDevice('laptop-main').catch(() => null);
+  if (!dev || !dev.tailscaleIp || !dev.sshUser || dev.online === false) {
+    throw new DeploymentsError(
+      `missing local script (${scriptPath}) and laptop-main is offline on the tailnet`,
+      `turn on laptop-main with Tailscale + OpenSSH running so Render can read ${label}.`,
+    );
+  }
+
+  const ps = [
+    `$ErrorActionPreference = 'Stop'`,
+    `$ProgressPreference = 'SilentlyContinue'`,
+    `$sess = Join-Path $env:APPDATA 'mainframe\\accounts\\bitwarden\\session.key'`,
+    `if (-not (Test-Path -LiteralPath $sess)) { Write-Output '__VAULT_LOCKED__'; exit 0 }`,
+    `$ttlMin = 60`,
+    `$ttlFile = $sess -replace '\\.key$', '.ttl'`,
+    `if (Test-Path -LiteralPath $ttlFile) { try { $n = [int](Get-Content -Raw $ttlFile).Trim(); if ($n -gt 0) { $ttlMin = $n } } catch {} }`,
+    `$ageMin = ((Get-Date) - (Get-Item -LiteralPath $sess).LastWriteTime).TotalMinutes`,
+    `if ($ageMin -ge $ttlMin) { Write-Output '__VAULT_LOCKED__'; exit 0 }`,
+    `$out = & pwsh -NoProfile -ExecutionPolicy Bypass -File '${scriptPath}' -Json 2>&1 | Out-String`,
+    `Write-Output $out`,
+  ].join('\n');
+
+  const res = await runPowerShell({ host: dev.tailscaleIp, username: dev.sshUser }, ps, 90_000);
+  if (res.stdout.includes('__VAULT_LOCKED__')) {
+    return { vaultLocked: true };
+  }
+  if (res.code !== 0) {
+    throw new DeploymentsError(
+      `remote ${label} on laptop-main failed (exit ${res.code}): ${(res.stderr || res.stdout).trim().slice(0, 220)}`,
+      'verify Bitwarden vault is unlocked and tokens exist on laptop-main',
+    );
+  }
+  return { vaultLocked: false, stdout: res.stdout };
+}
+
+async function fetchVercel(): Promise<VercelReport> {
+  try {
+    const run = await runDeploymentsScript(VERCEL_SCRIPT, 'vercel-usage-table.ps1');
+    if (run.vaultLocked) {
+      return {
+        vaultLocked: true,
+        ok: false,
+        accounts: [],
+        projects: [],
+        blocked: [],
+        totalAccounts: 0,
+        totalProjects: 0,
+        blockedProjects: 0,
+        totalDeploys30d: 0,
+        checkedAt: new Date().toISOString(),
+        notice: 'Vault is locked. Vercel API tokens require Bitwarden to be unlocked.',
+      };
+    }
+    const { stdout } = run;
     const startIdx = stdout.indexOf('{');
     const endIdx = stdout.lastIndexOf('}');
     if (startIdx === -1 || endIdx === -1) {
@@ -269,33 +313,22 @@ export async function readVercel(fresh = false): Promise<VercelReport> {
 }
 
 async function fetchRender(): Promise<RenderReport> {
-  if (!existsSync(RENDER_SCRIPT)) {
-    throw new DeploymentsError(
-      `missing script: ${RENDER_SCRIPT}`,
-      'ensure render-services-table.ps1 is cloned in automata-private/render.com',
-    );
-  }
-
-  if (!isVaultUnlocked()) {
-    return {
-      vaultLocked: true,
-      ok: false,
-      services: [],
-      totalAccounts: 0,
-      totalServices: 0,
-      liveServices: 0,
-      suspendedServices: 0,
-      checkedAt: new Date().toISOString(),
-      notice: 'Vault is locked. Render API keys require Bitwarden to be unlocked.',
-    };
-  }
-
   try {
-    const { stdout } = await execFileAsync(
-      SHELL,
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', RENDER_SCRIPT, '-Json'],
-      { timeout: 90_000, maxBuffer: 10 * 1024 * 1024 },
-    );
+    const run = await runDeploymentsScript(RENDER_SCRIPT, 'render-services-table.ps1');
+    if (run.vaultLocked) {
+      return {
+        vaultLocked: true,
+        ok: false,
+        services: [],
+        totalAccounts: 0,
+        totalServices: 0,
+        liveServices: 0,
+        suspendedServices: 0,
+        checkedAt: new Date().toISOString(),
+        notice: 'Vault is locked. Render API keys require Bitwarden to be unlocked.',
+      };
+    }
+    const { stdout } = run;
     const startIdx = stdout.indexOf('{');
     const endIdx = stdout.lastIndexOf('}');
     if (startIdx === -1 || endIdx === -1) {
@@ -382,7 +415,7 @@ export async function readRender(fresh = false): Promise<RenderReport> {
 }
 
 let keeperTimer: NodeJS.Timeout | null = null;
-const KEEPER_INTERVAL_MS = 25_000;
+const KEEPER_INTERVAL_MS = 120_000;
 
 export function startDeploymentsKeeper(): void {
   if (keeperTimer) return;
@@ -394,7 +427,7 @@ export function startDeploymentsKeeper(): void {
 }
 
 async function keepDeploymentsFresh(): Promise<void> {
-  if (!isVaultUnlocked()) return;
+  if (existsSync(VERCEL_SCRIPT) && !isVaultUnlocked()) return;
   try {
     await Promise.allSettled([
       readVercel(true).catch((err) => console.warn('[deployments:keeper] vercel update failed:', err)),

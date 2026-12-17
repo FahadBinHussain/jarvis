@@ -14,7 +14,6 @@ import { cx } from '../cx';
 import { readPosition, writePosition } from '../persist';
 import Notice from './Notice';
 import AntigravityUsage from './AntigravityUsage';
-import { RefreshIcon } from './icons';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 /**
@@ -520,16 +519,6 @@ export default function AntigravityAccounts({ active }: { active: boolean }): Re
           {usageOpen ? 'hide usage' : 'show usage'}
         </button>
         <LastUpdatedBadge checkedAt={data.checkedAt} loading={busy} />
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => void load(true)}
-          disabled={busy}
-          title="re-run status-all now (this also re-banks a credential Antigravity rewrote)"
-        >
-          <RefreshIcon spinning={busy} />
-          <span className="sr-only">refresh antigravity accounts</span>
-        </button>
       </div>
 
       {/* the loud one: this page is inside an Electron host, so a switch closes

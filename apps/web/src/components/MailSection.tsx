@@ -23,7 +23,6 @@ import {
   TrashIcon,
   WidenIcon,
 } from './MailIcons';
-import { RefreshIcon } from './icons';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 export interface MailMessage {
@@ -193,6 +192,7 @@ export default function MailSection({
 
   const [rows, setRows] = useState<MailMessage[]>([]);
   const [failures, setFailures] = useState<MailFailure[]>([]);
+  const [failuresExpanded, setFailuresExpanded] = useState(false);
   const [accountsCount, setAccountsCount] = useState<number>(0);
   const [engines, setEngines] = useState<MailEngine[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -1223,56 +1223,56 @@ export default function MailSection({
             </span>
           </button>
 
-          <button
-            type="button"
-            className={`mail-refresh-btn ${loading ? 'is-spinning' : ''}`}
-            onClick={() => loadMail(folder, true)}
-            title="Refresh mail list (r)"
-            aria-label="Refresh mail list"
-          >
-            <RefreshIcon spinning={loading} />
-          </button>
         </div>
       </header>
 
-      {/* ---------------- Loud Failure Banner (Rule 8) ---------------- */}
+      {/* ---------------- Loud Failure Banner (compact by default) ---------------- */}
       {failures.length > 0 && (
-        <div className="mail-failure-banner" role="alert">
+        <div className={`mail-failure-banner ${failuresExpanded ? '' : 'is-compact'}`} role="alert">
           <span className="mail-banner-icon" aria-hidden="true">
             <AlertIcon />
           </span>
           <div className="mail-banner-content">
             <div className="mail-banner-title">
               <strong>
-                {failures.length} account{failures.length > 1 ? 's' : ''} FAILED to load
-              </strong>{' '}
-              — these messages are MISSING from the list
+                {failures.length} account{failures.length > 1 ? 's' : ''} failed to load
+              </strong>
+              {' — '}
+              <button
+                type="button"
+                className="notice-toggle"
+                onClick={() => setFailuresExpanded((v) => !v)}
+              >
+                {failuresExpanded ? 'hide details' : `details (${failures.length})`}
+              </button>
             </div>
-            <ul className="mail-banner-list">
-              {failures.map((f) => (
-                <li key={f.account} className="mail-banner-row">
-                  <div className="mail-banner-desc">
-                    <span className="mail-banner-acct">{f.account}</span> —{' '}
-                    <span className="mail-banner-err">{f.error}</span>
-                  </div>
-                  {isTransientFailure(f.error) ? (
-                    <span className="mail-banner-hint">
-                      rate limited, not a login problem - hit retry in a minute
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="mail-reauth-btn"
-                      onClick={() => handleReauth(f.account)}
-                      title={`Open browser re-authentication for ${f.account}`}
-                    >
-                      <ReauthIcon />
-                      <span>log in again</span>
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+            {failuresExpanded && (
+              <ul className="mail-banner-list">
+                {failures.map((f) => (
+                  <li key={f.account} className="mail-banner-row">
+                    <div className="mail-banner-desc">
+                      <span className="mail-banner-acct">{f.account}</span> —{' '}
+                      <span className="mail-banner-err">{f.error}</span>
+                    </div>
+                    {isTransientFailure(f.error) ? (
+                      <span className="mail-banner-hint">
+                        rate limited, not a login problem - hit retry in a minute
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="mail-reauth-btn"
+                        onClick={() => handleReauth(f.account)}
+                        title={`Open browser re-authentication for ${f.account}`}
+                      >
+                        <ReauthIcon />
+                        <span>log in again</span>
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           <button
             type="button"

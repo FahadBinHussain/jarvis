@@ -27,7 +27,7 @@ class RootErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState
     if (this.state.hasError) {
       return (
         <div style={{ padding: '24px', fontFamily: 'monospace', color: '#f87171', background: '#09090b', minHeight: '100vh' }}>
-          <h2 style={{ fontSize: '18px', color: '#ef4444', margin: '0 0 12px' }}>Monitor Render Failure</h2>
+          <h2 style={{ fontSize: '18px', color: '#ef4444', margin: '0 0 12px' }}>WOPR Render Failure</h2>
           <p style={{ color: '#e4e4e7', fontSize: '13px', margin: '0 0 16px' }}>{this.state.error?.message}</p>
           <pre style={{ background: '#18181b', padding: '12px', borderRadius: '6px', overflow: 'auto', fontSize: '12px', color: '#a1a1aa' }}>
             {this.state.error?.stack}

@@ -10,7 +10,6 @@ import {
 } from '../api';
 import { cx } from '../cx';
 import Notice from './Notice';
-import { RefreshIcon } from './icons';
 
 /**
  * free-pi sessions: every coding-agent session log on this machine, newest
@@ -101,7 +100,6 @@ function applyOrder(rows: SessionRow[], order: string[]): SessionRow[] {
 
 export default function SessionsSection({ active }: { active: boolean }): ReactNode {
   const [state, setState] = useState<State>({ phase: 'loading' });
-  const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState('');
   const [filterHarness, setFilterHarness] = useState<'all' | 'free-pi' | 'pi'>('all');
   const [launching, setLaunching] = useState<string | null>(null);
@@ -122,7 +120,6 @@ export default function SessionsSection({ active }: { active: boolean }): ReactN
   const [dragOver, setDragOver] = useState<number | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
-    setBusy(true);
     try {
       setState({ phase: 'ready', data: await fetchSessions() });
     } catch (err) {
@@ -131,7 +128,6 @@ export default function SessionsSection({ active }: { active: boolean }): ReactN
       setState((prev) => (prev.phase === 'ready' ? prev : { phase: 'error', message: e.message, hint: e.hint }));
       setNote({ text: `re-scan failed: ${e.message}`, bad: true });
     } finally {
-      setBusy(false);
     }
   }, []);
 
@@ -311,16 +307,6 @@ export default function SessionsSection({ active }: { active: boolean }): ReactN
             {opening ? '…' : '+ new session'}
           </button>
         </form>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => void load()}
-          disabled={busy}
-          title="re-scan the session folders now"
-        >
-          <RefreshIcon spinning={busy} />
-          <span className="sr-only">refresh sessions</span>
-        </button>
         <button
           type="button"
           className="sessions-reset"

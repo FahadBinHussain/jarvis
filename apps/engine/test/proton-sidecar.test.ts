@@ -58,6 +58,8 @@ const cfg: EngineConfig = {
   pubsubVerificationToken: 'test-token',
   sharedSecret: 'test-shared',
   catchupIntervalMs: 60_000,
+  gmailCatchupIntervalMs: 30 * 60_000,
+  outlookFullIntervalMs: 30 * 60_000,
   watchRenewWindowMs: 60_000,
   initialSyncLimit: 10,
   shellBaseUrl: 'https://shell.example.com',
@@ -514,7 +516,16 @@ test('syncAccount lists, fetches bodies only for new ids, ingests, and leaves th
   assert.equal(listEnv?.['PROTON_NO_UPDATE_CHECK'], '1', 'the cli never phones home for an update');
   assert.ok((listEnv?.['HOME'] as string).includes('proton-sidecar-'), 'HOME points at the temp dir');
   assert.ok((listEnv?.['XDG_CONFIG_HOME'] as string).endsWith('.config'), 'XDG_CONFIG_HOME points at the temp config dir');
-  assert.equal(sessionMode, 0o600, 'the restored session file is 0600');
+  // the session file holds the DECRYPTED session, so it must not be
+  // world-readable. on POSIX that is the file mode; on windows there are no
+  // POSIX mode bits (node's chmod only toggles the read-only flag) and the
+  // file inherits the temp dir's ACL - so the mode is asserted where it
+  // exists, and the file itself is asserted everywhere.
+  if (process.platform === 'win32') {
+    assert.ok(sessionMode !== 0, 'the session file exists');
+  } else {
+    assert.equal(sessionMode, 0o600, 'the restored session file is 0600');
+  }
   const listCall = f.calls.find((c) => c.args.includes('list'));
   assert.deepEqual(
     listCall?.args,

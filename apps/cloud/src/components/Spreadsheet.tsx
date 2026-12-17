@@ -13,7 +13,6 @@ import {
   moveColumn,
   moveRow,
   moveSheet,
-  refreshEnrolledCells,
   renameColumn,
   renameSheet,
   sortRows,
@@ -42,18 +41,11 @@ import {
  * enrolled / recovery / deleted / banned / unverified) and
  * provider / status / enrolled filters in the toolbar. enrolled is
  * live from the mail engine (the api overlays it), never a stored
- * value -- a filter for it always reads the current state. a 30s poll
- * re-fetches the cloud copy while the page is open, so a new
- * enrollment shows up without a reload; the poll only ever moves
- * enrolled cells, never an edit.
+ * value -- a filter for it always reads the current state.
  */
 
 const DRAFT_KEY = 'mchk-sheets-draft-v1';
 const SAVE_DEBOUNCE_MS = 900;
-// enrolled re-checks on this cadence while the page stays open --
-// the api overlays the live enrollment on every read, so a poll is
-// all it takes for a new enrollment to show up without a reload.
-const ENROLLED_REFRESH_MS = 30_000;
 
 type SaveStatus = 'loading' | 'saved' | 'saving' | 'local';
 
@@ -99,19 +91,6 @@ export function Spreadsheet({ initial }: { initial: Workbook }) {
   const [cloudNote, setCloudNote] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const loadedRef = useRef(false);
-  // the poll reads these inside its timer, so they live in refs --
-  // reading the state values directly would freeze the first render's
-  // values into the closure.
-  const dirtyRef = useRef(false);
-  const saveStatusRef = useRef<SaveStatus>('loading');
-
-  useEffect(() => {
-    dirtyRef.current = dirty;
-  }, [dirty]);
-
-  useEffect(() => {
-    saveStatusRef.current = saveStatus;
-  }, [saveStatus]);
 
   const sheet: Sheet | undefined = workbook.sheets.find((s) => s.id === activeId) ?? workbook.sheets[0];
 
@@ -166,60 +145,6 @@ export function Spreadsheet({ initial }: { initial: Workbook }) {
     })();
     return () => {
       cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // enrolled auto-refresh: the api overlays the live enrollment on
-  // every read, so re-fetching on a timer keeps the column current
-  // while the page stays open -- a new enrollment shows up without a
-  // reload. only enrolled cells move, and only when nothing is being
-  // saved: a poll while the workbook is dirty, a save is in flight,
-  // or the first load has not landed yet is skipped outright, so it
-  // can never clobber an edit or race the debounced save. the timer
-  // pauses while the tab is hidden and fires once immediately when
-  // it becomes visible again; a failed poll is silent -- the grid
-  // keeps the last-known enrollment and the next tick retries.
-  useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    async function pollOnce(): Promise<void> {
-      if (cancelled) return;
-      if (document.hidden) return;
-      if (dirtyRef.current) return;
-      const status = saveStatusRef.current;
-      if (status === 'loading' || status === 'saving') return;
-      try {
-        const res = await fetch('/api/sheets', { cache: 'no-store' });
-        if (!res.ok) return;
-        const data: unknown = await res.json();
-        const checked = validateWorkbook((data as { workbook?: unknown }).workbook);
-        if (!checked.ok || cancelled) return;
-        setWorkbook((prev) => refreshEnrolledCells(prev, checked.workbook));
-      } catch {
-        // a failed poll is silent -- the next tick retries.
-      }
-    }
-
-    function schedule(): void {
-      if (cancelled) return;
-      timer = setTimeout(async () => {
-        await pollOnce();
-        schedule();
-      }, ENROLLED_REFRESH_MS);
-    }
-
-    function onVisible(): void {
-      if (!document.hidden) void pollOnce();
-    }
-
-    schedule();
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      cancelled = true;
-      if (timer !== null) clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisible);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

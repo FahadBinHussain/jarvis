@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 
 const BW = '/home/hatch/.local/bin/bw';
 const SESSION_KEY = '/home/hatch/.config/mainframe/accounts/bitwarden/session.key';
-const ENGINE_HOST = (process.env['ENGINE_BASE_URL'] ?? 'https://monitor-engine-u0h1.onrender.com').replace(/\/+$/, '');
+const ENGINE_HOST = (process.env['ENGINE_BASE_URL'] ?? 'https://wopr.onrender.com').replace(/\/+$/, '');
 
 function envValue(name) {
   const env = readFileSync('/home/hatch/workspace/monitor-cloud/deploy-secrets.env', 'utf8');

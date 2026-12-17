@@ -58,8 +58,37 @@ function parseDeltaCursors(raw: string | null): Record<string, string> {
   throw new Error(`accounts.delta_link is not the folder-cursor JSON map this engine writes (starts: ${raw.slice(0, 60)}) -- refusing to guess a cursor`);
 }
 
+/** the account columns a sync run actually reads. the sweep loads
+ *  these once for every account and hands the row down, instead of
+ *  each stage (provider check, delta, watch, gauges) re-selecting
+ *  the full row -- on render every one of those round trips is
+ *  billed egress to the external database. */
+export interface AccountSyncRow {
+  email: string;
+  provider: string;
+  historyId: string | null;
+  deltaLink: string | null;
+  watchExpiration: number | null;
+}
+
+export interface SyncAccountOptions {
+  /** the row the sweep already loaded; absent = load it here. */
+  acct?: AccountSyncRow;
+  /** outlook only: walk every folder, or just the inbox (the sweep
+   *  walks the rest on the slower full cadence). */
+  outlookFolders?: 'all' | 'inbox';
+}
+
 export class SyncEngine {
   private running = new Set<string>();
+  /** last catch-up sync per gmail account / last full-folder walk per
+   *  outlook account (ms epoch). in-memory on purpose: a restart
+   *  re-syncs everything once, which is the boot sweep's job anyway. */
+  private lastGmailCatchup = new Map<string, number>();
+  private lastOutlookFull = new Map<string, number>();
+  /** accounts whose gauges have been primed from the db once; a
+   *  zero-change sync after that skips the gauge queries. */
+  private gaugesPrimed = new Set<string>();
 
   constructor(
     private readonly cfg: EngineConfig,
@@ -75,15 +104,23 @@ export class SyncEngine {
    *  and dropping removals folder by folder, then storing the new
    *  cursors. graph has no watch in this engine -- the sweep IS the
    *  outlook push path. */
-  private async outlookSync(email: string): Promise<{ changed: number; resynced: boolean }> {
-    const acct = await this.db.query.accounts.findFirst({ where: eq(accounts.email, email) });
+  private async outlookSync(
+    email: string,
+    known?: AccountSyncRow,
+    walk: 'all' | 'inbox' = 'all',
+  ): Promise<{ changed: number; resynced: boolean }> {
+    const acct = known ?? (await this.db.query.accounts.findFirst({ where: eq(accounts.email, email) }));
     if (!acct) throw new Error(`outlook sync for unknown account ${email}`);
     const folders = await this.graph.folderIds(email);
     const folderNameById = new Map([...folders].map(([name, id]) => [id, name]));
     const cursors = parseDeltaCursors(acct.deltaLink);
     const resynced = Object.keys(cursors).length === 0;
+    // a first pass (no cursors yet) always walks every folder: an
+    // inbox-only pass would leave the other folders cursorless and
+    // the next full walk would enumerate them from scratch anyway.
+    const toWalk = walk === 'inbox' && !resynced ? [...folders].filter(([name]) => name === 'inbox') : [...folders];
     let changed = 0;
-    for (const [name, folderId] of folders) {
+    for (const [name, folderId] of toWalk) {
       const label = FOLDER_LABELS[name];
       if (!label) throw new Error(`outlook sync for ${email}: folder "${name}" has no label mapping`);
       const start = cursors[name] ?? folderDeltaStartUrl(folderId);
@@ -182,8 +219,17 @@ export class SyncEngine {
       .where(eq(accounts.email, email));
   }
 
-  private async refreshGauges(email: string): Promise<void> {
-    const acct = await this.db.query.accounts.findFirst({ where: eq(accounts.email, email) });
+  private async refreshGauges(email: string, known?: AccountSyncRow, changed = 1): Promise<void> {
+    // a zero-change sync cannot move the lag gauge (the newest
+    // message is the same one) and the watch gauge comes from the
+    // row the caller already holds -- re-querying both every sweep
+    // was two billed round trips per account per tick for numbers
+    // that did not move. prime once, then only on change.
+    if (changed === 0 && this.gaugesPrimed.has(email)) {
+      if (known) watchExpirySeconds.set({ account: email }, known.watchExpiration ?? 0);
+      return;
+    }
+    const acct = known ?? (await this.db.query.accounts.findFirst({ where: eq(accounts.email, email) }));
     const newest = await this.db
       .select({ max: sql<number | null>`max(${messages.internalDate})` })
       .from(messages)
@@ -191,6 +237,7 @@ export class SyncEngine {
     const maxInternal = newest[0]?.max ?? null;
     syncLagSeconds.set({ account: email }, maxInternal ? Math.max(0, (Date.now() - Number(maxInternal)) / 1000) : 0);
     watchExpirySeconds.set({ account: email }, acct?.watchExpiration ?? 0);
+    this.gaugesPrimed.add(email);
   }
 
   /** full first pass. also the recovery path for an expired historyId. */
@@ -229,8 +276,8 @@ export class SyncEngine {
   }
 
   /** delta pass from the stored cursor. returns how many messages changed. */
-  async incrementalSync(email: string): Promise<{ changed: number; resynced: boolean }> {
-    const acct = await this.db.query.accounts.findFirst({ where: eq(accounts.email, email) });
+  async incrementalSync(email: string, known?: AccountSyncRow): Promise<{ changed: number; resynced: boolean }> {
+    const acct = known ?? (await this.db.query.accounts.findFirst({ where: eq(accounts.email, email) }));
     if (!acct) throw new Error(`incremental sync for unknown account ${email}`);
     if (!acct.historyId) {
       const { fetched } = await this.initialSync(email);
@@ -302,8 +349,8 @@ export class SyncEngine {
 
   /** register or renew the push watch when it is missing or inside the
    *  renewal window. returns true when a watch call was made. */
-  async ensureWatch(email: string): Promise<boolean> {
-    const acct = await this.db.query.accounts.findFirst({ where: eq(accounts.email, email) });
+  async ensureWatch(email: string, known?: AccountSyncRow): Promise<boolean> {
+    const acct = known ?? (await this.db.query.accounts.findFirst({ where: eq(accounts.email, email) }));
     if (!acct) throw new Error(`watch for unknown account ${email}`);
     const expiresAt = acct.watchExpiration ?? 0;
     if (expiresAt - Date.now() > this.cfg.watchRenewWindowMs) return false;
@@ -471,12 +518,13 @@ export class SyncEngine {
 
   /** one account, one run: sync + watch, outcome recorded either way.
    *  concurrent runs for the same account collapse onto the first. */
-  async syncAccount(email: string, reason: string): Promise<void> {
+  async syncAccount(email: string, reason: string, opts: SyncAccountOptions = {}): Promise<void> {
     if (this.running.has(email)) return;
     this.running.add(email);
     const started = Date.now();
+    let changed = 1;
     try {
-      const provider = await this.providerOf(email);
+      const provider = opts.acct?.provider ?? (await this.providerOf(email));
       if (provider === 'proton') {
         // proton mail arrives over POST /api/proton/ingest -- the sweep
         // has nothing to fetch, no watch to renew and no token to
@@ -499,14 +547,18 @@ export class SyncEngine {
         return;
       }
       if (provider === 'outlook') {
-        const { changed, resynced } = await this.outlookSync(email);
+        const res = await this.outlookSync(email, opts.acct, opts.outlookFolders ?? 'all');
+        changed = res.changed;
+        const { resynced } = res;
         await this.recordOutcome(email, resynced ? 'resync' : 'ok', null);
         syncRunsTotal.inc({ account: email, outcome: resynced ? 'resync' : 'ok' });
         console.log(`[sync] ${email} (${reason}): ${changed} change(s) in ${Date.now() - started}ms`);
         return;
       }
-      const { changed, resynced } = await this.incrementalSync(email);
-      await this.ensureWatch(email);
+      const res = await this.incrementalSync(email, opts.acct);
+      changed = res.changed;
+      const { resynced } = res;
+      await this.ensureWatch(email, opts.acct);
       await this.recordOutcome(email, resynced ? 'resync' : 'ok', null);
       syncRunsTotal.inc({ account: email, outcome: resynced ? 'resync' : 'ok' });
       console.log(`[sync] ${email} (${reason}): ${changed} change(s) in ${Date.now() - started}ms`);
@@ -518,17 +570,59 @@ export class SyncEngine {
       console.error(`[sync] ${email} (${reason}): FAILED -- ${detail}`);
     } finally {
       this.running.delete(email);
-      await this.refreshGauges(email).catch(() => undefined);
+      await this.refreshGauges(email, opts.acct, changed).catch(() => undefined);
     }
   }
 
   /** the catch-up sweep: every enrolled account, delta sync + watch
-   *  renewal. this is what heals pushes missed while the host slept. */
+   *  renewal. this is what heals pushes missed while the host slept.
+   *
+   *  cadence is per provider, because render bills service-initiated
+   *  egress and this sweep was the idle bandwidth floor (measured
+   *  2026-12-17: ~6.5 MB/h with nobody using the monitor, 78
+   *  accounts every 5 minutes, almost always zero changes):
+   *  - gmail is push-driven, so its catch-up runs on
+   *    gmailCatchupIntervalMs (30m) -- healing + watch renewal only.
+   *  - outlook has no push, so its INBOX walks every tick and the
+   *    other five folders on outlookFullIntervalMs (30m).
+   *  - proton/yahoo are not swept at all: their sync is ingest/imap
+   *    driven, and the old sweep spent db round trips per account
+   *    per tick to log that there was nothing to do.
+   *  a non-catchup sweep (boot) syncs everything in full. */
   async sweep(reason: string): Promise<void> {
-    const all = await this.db.query.accounts.findMany();
+    const all = await this.db.query.accounts.findMany({
+      columns: { email: true, provider: true, historyId: true, deltaLink: true, watchExpiration: true },
+    });
+    const now = Date.now();
+    let gmailDue = 0;
+    let outlookDue = 0;
+    let skipped = 0;
     for (const acct of all) {
-      await this.syncAccount(acct.email, reason);
+      if (acct.provider === 'proton' || acct.provider === 'yahoo') {
+        skipped++;
+        continue;
+      }
+      if (acct.provider === 'outlook') {
+        const fullDue =
+          reason !== 'catchup' || now - (this.lastOutlookFull.get(acct.email) ?? 0) >= this.cfg.outlookFullIntervalMs;
+        if (fullDue) this.lastOutlookFull.set(acct.email, now);
+        outlookDue++;
+        await this.syncAccount(acct.email, reason, { acct, outlookFolders: fullDue ? 'all' : 'inbox' });
+        continue;
+      }
+      const due =
+        reason !== 'catchup' || now - (this.lastGmailCatchup.get(acct.email) ?? 0) >= this.cfg.gmailCatchupIntervalMs;
+      if (!due) {
+        skipped++;
+        continue;
+      }
+      this.lastGmailCatchup.set(acct.email, now);
+      gmailDue++;
+      await this.syncAccount(acct.email, reason, { acct });
     }
+    console.log(
+      `[sync] sweep (${reason}): ${gmailDue} gmail, ${outlookDue} outlook, ${skipped} skipped (cadence/ingest) of ${all.length} accounts`,
+    );
   }
 
   notePush(email: string): void {

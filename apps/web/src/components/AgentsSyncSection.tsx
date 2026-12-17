@@ -17,7 +17,6 @@ import {
   KiroIcon,
   MinimaxIcon,
   QoderIcon,
-  RefreshIcon,
   TraeIcon,
   ZcodeIcon,
 } from './icons';
@@ -298,10 +297,6 @@ export default function AgentsSyncSection({ active }: { active: boolean }): Reac
           title="run the watcher once, right now. it rewrites every copy from the source. the Muse target is left out: it needs a browser tab and must never open one behind your back."
         >
           {syncing ? 'syncing…' : 'sync now'}
-        </button>
-        <button type="button" className="icon-btn" onClick={() => void load()} disabled={busy} title="re-check every copy now">
-          <RefreshIcon spinning={busy || syncing} />
-          <span className="sr-only">refresh sync state</span>
         </button>
       </div>
 

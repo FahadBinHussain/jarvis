@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
+  fetchDevices,
+  fetchMinimaxDevices,
   fetchMinimaxStatus,
   fetchMinimaxSignin,
-  switchMinimaxAccount,
+  switchMinimaxAccountLive,
   refreshMinimaxAccount,
   claimMinimaxSignin,
   harvestMinimaxAccount,
   startMinimaxLogin,
   cancelMinimaxLogin,
   RequestError,
+  type DeviceRow,
+  type MinimaxInstallDeviceRow,
   type MinimaxPayload,
   type MinimaxProfileRow,
   type MinimaxSigninPayload,
@@ -25,7 +29,9 @@ import {
   MINIMAX_SIGNIN_EVENT,
 } from '../persist';
 import Notice from './Notice';
-import { CheckIcon, PointsSparkleIcon, RefreshIcon } from './icons';
+import MinimaxDailyRewards from './MinimaxDailyRewards';
+import { useLiveSync } from '../hooks/useLiveSync';
+import { CheckIcon, PointsSparkleIcon } from './icons';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 /**
@@ -359,6 +365,44 @@ export default function MinimaxAccounts({ active }: { active: boolean }): ReactN
   const [signin, setSignin] = useState<MinimaxSigninPayload | null>(() => readCachedMinimaxSignin());
   const [signinError, setSigninError] = useState<{ message: string; hint: string } | null>(null);
   const [signinBusy, setSigninBusy] = useState(false);
+  const [devices, setDevices] = useState<readonly DeviceRow[]>([]);
+  const [installDevices, setInstallDevices] = useState<readonly MinimaxInstallDeviceRow[]>([]);
+  const [installDevicesBusy, setInstallDevicesBusy] = useState(false);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('monitor.minimax.claimDevice') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const handleSelectDevice = useCallback((id: string) => {
+    setSelectedDeviceId(id);
+    try {
+      localStorage.setItem('monitor.minimax.claimDevice', id);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const loadDevices = useCallback(async (): Promise<void> => {
+    try {
+      const res = await fetchDevices();
+      setDevices(res.devices);
+      setSelectedDeviceId((prev) => {
+        if (prev && prev !== 'cloud' && res.devices.some((d) => d.id === prev && d.tailscaleIp)) {
+          return prev;
+        }
+        const preferred =
+          res.devices.find((d) => d.id === 'laptop-main' && d.tailscaleIp && d.online !== false) ??
+          res.devices.find((d) => d.tailscaleIp && d.online !== false) ??
+          res.devices.find((d) => d.tailscaleIp);
+        return preferred?.id ?? 'cloud';
+      });
+    } catch {
+      // device list error is surfaced on Devices tab
+    }
+  }, []);
 
   // written on every real change, same rule as the tab position: the 10s poll
   // re-reads the rows but never touches which column drives their order.
@@ -400,12 +444,39 @@ export default function MinimaxAccounts({ active }: { active: boolean }): ReactN
     }
   }, []);
 
+  const loadInstallDevices = useCallback(async (): Promise<void> => {
+    setInstallDevicesBusy(true);
+    try {
+      const res = await fetchMinimaxDevices();
+      setInstallDevices(res.devices);
+    } catch {
+      // ignore transient errors; devices list remains visible
+    } finally {
+      setInstallDevicesBusy(false);
+    }
+  }, []);
+
+  useLiveSync(
+    ['minimax', 'devices'],
+    () => {
+      if (active) {
+        void load();
+        void loadSignin(false);
+        void loadDevices();
+        void loadInstallDevices();
+      }
+    },
+    0,
+  );
+
   useEffect(() => {
     if (!active) return;
     void load();
+    void loadDevices();
+    void loadInstallDevices();
     const timer = window.setInterval(() => void load(), REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [active, load]);
+  }, [active, load, loadDevices, loadInstallDevices]);
 
   // one read when the tab opens (the api's minutes-long cache makes a re-entry
   // cheap), and a forced one only when the header refresh is pressed. a failure
@@ -494,28 +565,20 @@ export default function MinimaxAccounts({ active }: { active: boolean }): ReactN
     [load],
   );
 
+  // switch runs from the cloud now (POST /api/minimax/switch-live):
+  // the server banks the outgoing head into the db first, flips
+  // is_live, installs the target chain into the laptop's live files
+  // over ssh and verifies the app picks it up -- so the pickup check
+  // the helper route used to need lives server-side, and a switch the
+  // app did not take is refused there, never reported as a success.
   const onSwitch = useCallback(
     (row: MinimaxProfileRow): Promise<void> =>
       run(`switch to ${row.email}`, async () => {
-        const result = await switchMinimaxAccount(row.email);
-        // the app re-reads the two auth files every 250ms and rewrites them only
-        // when it refreshes the token, so a fault needs positive evidence: pickup
-        // was not observed, the app WAS running to observe it, and the live files
-        // do not hold the installed account. a closed app cannot pick anything up
-        // (appPickedUp false by definition) and a running app that has not
-        // refreshed yet still holds the swap -- both are successes.
-        if (
-          result.appPickedUp === false &&
-          result.appRunning !== false &&
-          result.liveMatchesInstall !== true
-        ) {
-          return {
-            ...result,
-            ok: false,
-            message: `${result.message} -- but MiniMax Code did not pick the switch up, so the app is still on the previous account.`,
-          };
-        }
-        return result;
+        const result = await switchMinimaxAccountLive(row.email);
+        return {
+          ...result,
+          message: result.bankDetail ? `${result.message} ${result.bankDetail}` : result.message,
+        };
       }),
     [run],
   );
@@ -532,7 +595,10 @@ export default function MinimaxAccounts({ active }: { active: boolean }): ReactN
   const onClaim = useCallback(
     (row: MinimaxProfileRow): Promise<void> =>
       run(`claim ${row.email}'s check-in`, async () => {
-        const result = await claimMinimaxSignin(row.email);
+        const result = await claimMinimaxSignin(
+          row.email,
+          selectedDeviceId && selectedDeviceId !== 'cloud' ? selectedDeviceId : undefined,
+        );
         if (result.row) {
           setSignin((current) => {
             if (!current) return current;
@@ -700,20 +766,95 @@ export default function MinimaxAccounts({ active }: { active: boolean }): ReactN
           {pending !== null && pending.startsWith('add account') ? 'launching…' : 'add account'}
         </button>
         <LastUpdatedBadge checkedAt={signin?.checkedAt ?? data.checkedAt} loading={busy || signinBusy} />
+      </div>
+
+      <div
+        className="accounts-devices-strip"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: '8px',
+          padding: '8px 12px',
+          marginBottom: '10px',
+          borderRadius: '8px',
+          border: '1px solid var(--border, rgba(128,128,128,0.2))',
+          background: 'var(--surface-2, rgba(128,128,128,0.05))',
+          fontSize: '12px',
+        }}
+      >
+        <span className="muted" style={{ fontWeight: 600 }}>
+          devices:
+        </span>
+        {installDevices.length === 0 ? (
+          <span className="muted">{installDevicesBusy ? 'probing devices…' : 'no workstations'}</span>
+        ) : (
+          installDevices.map((d) => {
+            const pillClass = !d.online
+              ? 'is-past'
+              : d.installed === true
+                ? 'is-live'
+                : 'is-warn';
+            const statusText = !d.online
+              ? 'offline'
+              : d.installed === true
+                ? d.appRunning
+                  ? 'installed · running'
+                  : 'installed'
+                : d.installed === false
+                  ? 'not installed'
+                  : 'unknown';
+            return (
+              <span
+                key={d.id}
+                className={cx('accounts-pill', pillClass)}
+                title={`${d.name}${d.ip ? ` (${d.ip})` : ''} — ${d.detail}`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  fontSize: '11.5px',
+                  border: '1px solid var(--border, rgba(128,128,128,0.25))',
+                }}
+              >
+                <strong style={{ fontWeight: 600 }}>{d.name}</strong>
+                <span className="muted">{statusText}</span>
+                {d.liveEmail && (
+                  <span className="mono" style={{ opacity: 0.85 }}>
+                    ({d.liveEmail})
+                  </span>
+                )}
+              </span>
+            );
+          })
+        )}
         <button
           type="button"
-          className="icon-btn"
-          onClick={() => {
-            void load();
-            void loadSignin(true);
-          }}
-          disabled={busy}
-          title="re-run status-all now (this also re-banks a token the app rotated) and re-read every daily check-in"
+          className="accounts-action"
+          onClick={() => void loadInstallDevices()}
+          disabled={installDevicesBusy}
+          style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: '11px' }}
+          title="re-probe tailnet workstations for MiniMax Code installation"
         >
-          <RefreshIcon spinning={busy || signinBusy} />
-          <span className="sr-only">refresh minimax accounts</span>
+          {installDevicesBusy ? 'checking…' : 'check devices'}
         </button>
       </div>
+
+      <MinimaxDailyRewards
+        signin={signin}
+        signinError={signinError}
+        signinLoading={signinBusy}
+        devices={devices}
+        selectedDeviceId={selectedDeviceId}
+        onSelectDevice={handleSelectDevice}
+        onSigninChange={(next) => setSignin(next)}
+        onAfterClaimAll={() => {
+          void load();
+          void loadSignin(false);
+        }}
+      />
 
       {loginOpen && login && (
         <div
@@ -1127,12 +1268,27 @@ export default function MinimaxAccounts({ active }: { active: boolean }): ReactN
                     <button
                       type="button"
                       className="accounts-verb is-again"
-                      onClick={() =>
+                      onClick={() => {
+                        const popup = window.open('about:blank', '_blank');
                         void run(`sign ${row.email} in again`, async () => {
-                          const result = await startMinimaxLogin(row.email);
-                          return { ok: true, message: result.detail };
-                        })
-                      }
+                          try {
+                            const result = await startMinimaxLogin(row.email);
+                            if (result.url) {
+                              if (popup && !popup.closed) {
+                                popup.location.href = result.url;
+                              } else {
+                                window.open(result.url, '_blank', 'noopener,noreferrer');
+                              }
+                            } else if (popup && !popup.closed) {
+                              popup.close();
+                            }
+                            return { ok: true, message: result.detail };
+                          } catch (err) {
+                            if (popup && !popup.closed) popup.close();
+                            throw err;
+                          }
+                        });
+                      }}
                       disabled={pending !== null || data.loginHelperRunning}
                       title="this refresh chain is spent: MiniMax refuses it, so the only way back is a new browser sign-in"
                     >

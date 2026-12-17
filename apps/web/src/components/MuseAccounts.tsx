@@ -13,7 +13,6 @@ import {
 } from '../api';
 import { cx } from '../cx';
 import Notice from './Notice';
-import { RefreshIcon } from './icons';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 /**
@@ -235,16 +234,6 @@ export default function MuseAccounts({ active }: { active: boolean }): ReactNode
           {pending?.startsWith('capture ') ? 'capturing…' : 'capture this session'}
         </button>
         <LastUpdatedBadge checkedAt={data.checkedAt} loading={busy} />
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => void load()}
-          disabled={busy}
-          title="re-run status-all now"
-        >
-          <RefreshIcon spinning={busy} />
-          <span className="sr-only">refresh muse accounts</span>
-        </button>
       </div>
 
       {banner && (

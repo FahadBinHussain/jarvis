@@ -3,8 +3,16 @@ packages:
   - "packages/*"
 
 # esbuild ships a platform binary via install script; vite needs it.
+# ssh2 runs node install.js (pure js: it looks for the optional native
+# binding and carries on without it); cpu-features compiles its tiny
+# native addon via node-gyp (the monitor sshes over the tailnet with
+# ssh2, so both scripts must be approved or pnpm refuses the install
+# with ERR_PNPM_IGNORED_BUILDS -- Render failed the deploy on exactly
+# that, 2026-12-07, while a local install only warns).
 allowBuilds:
   esbuild: true
+  ssh2: true
+  cpu-features: true
 
 minimumReleaseAgeExclude:
   - hono@4.13.17

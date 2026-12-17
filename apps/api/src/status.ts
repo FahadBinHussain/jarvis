@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import type { SectionDef, SectionHealth } from '@monitor/contracts';
 import { ProtonError, readProtonHistory } from './proton.js';
 import { readVault, VaultError } from './vault.js';
-import { minimaxDetail, readMinimax, MinimaxError } from './minimax.js';
+import { minimaxDetail, minimaxHelperConfigured, readMinimax, MinimaxError } from './minimax.js';
+import { readMinimaxCloud } from './minimax-cloud.js';
+import { DbUnavailableError } from './db.js';
 import { adcodeDetail, readAdcode, AdcodeError } from './adcode.js';
 import { traeDetail, readTrae, TraeError } from './trae.js';
 import { antigravityDetail, readAntigravity, AntigravityError } from './antigravity.js';
@@ -15,6 +17,11 @@ import { qoderDetail, readQoder, QoderError } from './qoder.js';
 import { readWorkBuddy, workbuddyDetail, WorkBuddyError } from './workbuddy.js';
 import { patchesDetail, readPatches, PatchError } from './patches.js';
 import { readSessions, SessionsError } from './sessions.js';
+import { readMnemoraStatus } from './mnemora.js';
+import { probeSheetsHealth } from './sheets.js';
+import { probeChecklistsHealth } from './checklists.js';
+import { probeDevicesHealth } from './devices.js';
+import { engineFetch } from './engine.js';
 import { AgentsSyncError, loadAgentsSyncConfig, readAgentsSync } from './agents-sync.js';
 import { githubProjectDetail, loadGithubProjectConfig, readGithubProject } from './github.js';
 import {
@@ -80,6 +87,17 @@ const COLLECTORS: Readonly<Record<string, Collector>> = Object.freeze({
   workbuddy: readWorkBuddyStatus,
   patches: readPatchesStatus,
   sessions: readSessionsStatus,
+  mnemora: readMnemoraStatus,
+  sheets: probeSheetsHealth,
+  checklists: probeChecklistsHealth,
+  devices: probeDevicesHealth,
+  // the mails children are native (rendered from api data, no base url), so
+  // their health is the engine answering, not a section probe. pulse is
+  // the same except its only dependency is the embed url being set.
+  'mails-inbox': readMailsStatus,
+  'mails-overview': readMailsStatus,
+  'mails-apikeys': readMailsStatus,
+  'mails-pulse': readPulseStatus,
   'agents-md': readAgentsSyncStatus,
   'databases-supabase': readSupabaseStatus,
   'databases-neon': readNeonStatus,
@@ -89,6 +107,41 @@ const COLLECTORS: Readonly<Record<string, Collector>> = Object.freeze({
   'youtube-playlist': () => readYoutubeQueue('youtube-playlist'),
   'youtube-description': () => readYoutubeQueue('youtube-description'),
 });
+
+/** does this section id have a collector in the map above (regardless of
+ *  its manifest kind)? server.ts routes collector-backed ids through
+ *  probeStatus instead of the url probe -- that is what keeps native
+ *  sections (mails children, sheets, checklists) from reporting down for
+ *  want of a SECTION_*_BASE that was never meant to exist. */
+export function hasStatusCollector(id: string): boolean {
+  return Object.hasOwn(COLLECTORS, id);
+}
+
+/** the mails children read the engine, so their health is the engine
+ *  answering /health. a missing ENGINE_* var or a dead engine is down
+ *  with the reason named, never a silent green. */
+async function readMailsStatus(): Promise<StatusReport> {
+  try {
+    await engineFetch<{ ok?: boolean }>('/health');
+    return { up: true, detail: 'mails: engine answers /health' };
+  } catch (e) {
+    return { up: false, detail: `mails: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/** pulse has no engine dependency: its only input is the grafana embed
+ *  url. unset means the tab renders the loud "not configured" panel, so
+ *  that is down with the fix named. */
+async function readPulseStatus(): Promise<StatusReport> {
+  const url = process.env['GRAFANA_EMBED_URL']?.trim();
+  if (!url) {
+    return {
+      up: false,
+      detail: 'pulse: GRAFANA_EMBED_URL is not set in the shell env, so the dashboard has nothing to frame -- set it to the Grafana Cloud embed url, then restart the api',
+    };
+  }
+  return { up: true, detail: 'pulse: grafana embed url configured' };
+}
 
 export async function probeStatus(def: SectionDef): Promise<SectionHealth> {
   const checkedAt = new Date().toISOString();
@@ -146,12 +199,12 @@ async function probeGithubProject(id: string, label: string, checkedAt: string):
   }
 }
 
-// ---- bird's-eye ------------------------------------------------------------
+// ---- dashboard -------------------------------------------------------------
 
 async function readBirdsEyeStatus(): Promise<StatusReport> {
   return {
     up: true,
-    detail: "bird's-eye: unified command center ready",
+    detail: 'dashboard: unified command center ready',
   };
 }
 
@@ -573,6 +626,18 @@ async function readVaultStatus(): Promise<StatusReport> {
     return { up: true, detail: report.detail };
   } catch (err) {
     if (!(err instanceof VaultError)) throw err;
+    try {
+      const relay = await engineFetch<{ ok?: boolean; pendingCount?: number }>('/api/vault/status');
+      if (relay && typeof relay === 'object') {
+        const pending = typeof relay.pendingCount === 'number' ? relay.pendingCount : 0;
+        return {
+          up: true,
+          detail: `vault: approval relay ready · ${pending} pending`,
+        };
+      }
+    } catch {
+      // fall through to local VaultError
+    }
     return { up: false, detail: `vault: ${err.message} -- ${err.hint}` };
   }
 }
@@ -585,9 +650,14 @@ async function readVaultStatus(): Promise<StatusReport> {
 
 async function readMinimaxStatus(): Promise<StatusReport> {
   try {
-    const report = await readMinimax();
+    const report = minimaxHelperConfigured()
+      ? await readMinimax()
+      : await readMinimaxCloud();
     return { up: true, detail: minimaxDetail(report) };
   } catch (err) {
+    if (err instanceof DbUnavailableError) {
+      return { up: false, detail: `minimax-code: ${err.message} -- check DATABASE_URL` };
+    }
     if (!(err instanceof MinimaxError)) throw err;
     return { up: false, detail: `minimax-code: ${err.message} -- ${err.hint}` };
   }

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { fetchAdcodeUsage, RequestError, type AdcodeUsagePayload, type AdcodeUsageWindow } from '../api';
 import { cx } from '../cx';
-import { RefreshIcon } from './icons';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 
 /**
@@ -122,12 +121,10 @@ export function UsageBars({ data }: { data: AdcodeUsagePayload }): ReactNode {
 
 export default function AdcodeUsage({ active, profile }: { active: boolean; profile: string | null }): ReactNode {
   const [state, setState] = useState<State>({ phase: 'loading' });
-  const [busy, setBusy] = useState(false);
 
   const load = useCallback(
     async (fresh = false): Promise<void> => {
       if (!profile) return;
-      setBusy(true);
       try {
         setState({ phase: 'ready', data: await fetchAdcodeUsage(profile, fresh) });
       } catch (err) {
@@ -142,7 +139,6 @@ export default function AdcodeUsage({ active, profile }: { active: boolean; prof
           stale: current.phase === 'ready' ? current.data : null,
         }));
       } finally {
-        setBusy(false);
       }
     },
     [profile],
@@ -182,16 +178,6 @@ export default function AdcodeUsage({ active, profile }: { active: boolean; prof
         <span className="usage-profile">{profile}</span>
         <span className="grow" />
         <LastUpdatedBadge checkedAt={data?.checkedAt} loading={state.phase === 'loading'} ttlMs={60_000} />
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => void load(true)}
-          disabled={busy}
-          title="ask the helper to re-read the AI allowance now (skips the api's one-minute cache)"
-        >
-          <RefreshIcon spinning={busy} />
-          <span className="sr-only">refresh adcode ai usage</span>
-        </button>
       </div>
 
       {state.phase === 'error' && (
