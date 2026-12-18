@@ -10,12 +10,14 @@ import {
   fetchChatMessages,
   fetchChatRooms,
   fetchChatTeammates,
+  fetchDevices,
   postChatMessageApi,
   RequestError,
   toggleAnnouncementApi,
   type AnnouncementsPayload,
   type ChatMessageRow,
   type ChatTeammateRow,
+  type DeviceRow,
 } from '../api';
 import Notice from './Notice';
 
@@ -138,6 +140,8 @@ export function AgentChatSubtab(): ReactNode {
   const [room, setRoom] = useState('general');
   const [messages, setMessages] = useState<ChatMessageRow[]>([]);
   const [teammates, setTeammates] = useState<ChatTeammateRow[]>([]);
+  const [devices, setDevices] = useState<DeviceRow[]>([]);
+  const [selectedHost, setSelectedHost] = useState<string>('');
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Array<{ name: string; mimeType: string; dataB64: string }>>([]);
   const [newRoom, setNewRoom] = useState('');
@@ -150,14 +154,16 @@ export function AgentChatSubtab(): ReactNode {
 
   const loadAll = useCallback(async () => {
     try {
-      const [rRes, mRes, tRes] = await Promise.all([
+      const [rRes, mRes, tRes, dRes] = await Promise.all([
         fetchChatRooms(),
         fetchChatMessages(room),
         fetchChatTeammates(room).catch(() => ({ teammates: [] as ChatTeammateRow[] })),
+        fetchDevices().catch(() => ({ devices: [] as DeviceRow[] })),
       ]);
       setRooms(rRes.rooms);
       setMessages(mRes.messages);
       setTeammates(tRes.teammates ?? []);
+      setDevices(dRes.devices ?? []);
       setErr(null);
     } catch (e) {
       setErr(e as RequestError);
@@ -228,13 +234,17 @@ export function AgentChatSubtab(): ReactNode {
     }
   };
 
-  const onQuickConnect = async (preset: { handle: string; label: string; kind: string; deviceName?: string }) => {
+  const onQuickConnect = async (preset: { handle: string; label: string; kind: string }) => {
     try {
-      const res = await connectChatTeammateApi({ ...preset, room });
+      const res = await connectChatTeammateApi({
+        ...preset,
+        room,
+        deviceName: selectedHost || null,
+      });
       const cmd = `curl -H "Authorization: Bearer ${res.inviteToken}" "${window.location.origin}/api/agent-chat/inbox?handle=${res.teammate.handle}"`;
       await navigator.clipboard.writeText(cmd).catch(() => undefined);
       setConnectedCmd(
-        `Connected @${res.teammate.handle} to #${room} · inbox poll cmd copied (Bearer ${res.inviteToken})`,
+        `Connected @${res.teammate.handle}${selectedHost ? ` on ${selectedHost}` : ''} to #${room} · inbox cmd copied (Bearer ${res.inviteToken})`,
       );
       setShowConnect(false);
       await loadAll();
@@ -340,14 +350,29 @@ export function AgentChatSubtab(): ReactNode {
           {/* 1-Click Connect Teammate Drawer (Switch-style) */}
           {showConnect && (
             <div className="px-4 py-3 border-b border-zinc-800/30 dark:border-zinc-800 bg-zinc-950/10 dark:bg-zinc-950/80 flex flex-col gap-2">
-              <div className="font-mono text-[11px] font-semibold opacity-80">
-                1-click connect AI teammate to #{room} (creates roster entry + scoped inbox token)
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-mono text-[11px] font-semibold opacity-80">
+                  1-click connect AI agent to #{room} (creates roster entry + scoped inbox token)
+                </div>
+                <select
+                  value={selectedHost}
+                  onChange={(e) => setSelectedHost(e.target.value)}
+                  className="sync-input sync-input-sm text-xs"
+                  title="Optional: which host/VM this agent runs on (e.g. muse VM, laptop-main)"
+                >
+                  <option value="">host: any</option>
+                  {devices.map((d) => (
+                    <option key={d.id} value={d.name}>
+                      host: {d.name}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  { handle: 'muse', label: 'Muse VM', kind: 'muse', deviceName: 'muse' },
-                  { handle: 'codex', label: 'Codex CLI', kind: 'codex', deviceName: 'laptop-main' },
-                  { handle: 'antigravity', label: 'Antigravity', kind: 'gemini', deviceName: 'laptop-main' },
+                  { handle: 'muse', label: 'Muse', kind: 'muse' },
+                  { handle: 'codex', label: 'Codex', kind: 'codex' },
+                  { handle: 'antigravity', label: 'Antigravity', kind: 'gemini' },
                   { handle: 'claude', label: 'Claude Code', kind: 'claude' },
                   { handle: 'cursor', label: 'Cursor', kind: 'cursor' },
                 ].map((p) => (
@@ -366,7 +391,7 @@ export function AgentChatSubtab(): ReactNode {
                   type="text"
                   value={customHandle}
                   onChange={(e) => setCustomHandle(e.target.value)}
-                  placeholder="custom handle (e.g. friend-bot)"
+                  placeholder="custom agent handle (e.g. friend-bot)"
                   className="sync-input sync-input-sm text-xs"
                 />
                 <button
