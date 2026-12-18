@@ -13,11 +13,14 @@
     "mnemora:sync": "node ../../scripts/mnemora-sync.mjs"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.13",
     "@monitor/contracts": "workspace:*",
     "bcryptjs": "^3.0.3",
+    "hono": "^5.0.3",
     "pg": "^8.23.1",
     "socks": "^2.8.11",
-    "ssh2": "^1.17.0"
+    "ssh2": "^1.17.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

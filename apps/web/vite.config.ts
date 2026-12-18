@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 
 /**
  * Dev shell reaches the api same-origin through this proxy, so there is no
@@ -11,7 +12,7 @@ import react from '@vitejs/plugin-react';
 const API = 'http://127.0.0.1:8200';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
     strictPort: true,
