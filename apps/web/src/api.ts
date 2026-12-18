@@ -4813,14 +4813,48 @@ export async function postChatMessageApi(params: {
   return postJson('/api/agent-chat/messages', params);
 }
 
+export type TeammateTransport = 'ssh' | 'webhook' | 'mcp' | 'manual';
+export type AddressingPolicy = 'open' | 'owner_only' | 'humans_only';
+
 export interface ChatTeammateRow {
   handle: string;
   label: string;
   kind: string;
   room: string;
   deviceName: string | null;
-  status: 'online' | 'idle' | 'offline';
+  role: string;
+  transport: TeammateTransport;
+  endpoint: string | null;
+  addressingPolicy: AddressingPolicy;
+  autoDispatch: boolean;
+  ready: boolean;
+  readyDetail: string | null;
+  status: 'online' | 'thinking' | 'idle' | 'offline' | 'error';
   lastSeenAt: string;
+}
+
+export interface AgentRunRow {
+  id: string;
+  room: string;
+  triggerMessageId: string;
+  agentHandle: string;
+  provider: string;
+  deviceName: string | null;
+  transport: TeammateTransport;
+  state: 'queued' | 'running' | 'completed' | 'failed' | 'stopped';
+  replyMessageId: string | null;
+  error: string | null;
+  depth: number;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface ProviderProbeResult {
+  ready: boolean;
+  provider: string;
+  deviceName: string;
+  binaryPath: string | null;
+  detail: string;
 }
 
 export async function fetchChatTeammates(
@@ -4830,16 +4864,37 @@ export async function fetchChatTeammates(
   return getJson(`/api/agent-chat/teammates${q}`) as Promise<{ ok: true; teammates: ChatTeammateRow[] }>;
 }
 
+export async function probeChatTeammateApi(
+  deviceName: string,
+  kind: string,
+): Promise<{ ok: true; probe: ProviderProbeResult }> {
+  return postJson('/api/agent-chat/teammates/probe', { deviceName, kind });
+}
+
 export async function connectChatTeammateApi(params: {
   handle: string;
   label?: string;
   kind?: string;
   room: string;
   deviceName?: string | null;
+  role?: string;
+  transport?: TeammateTransport;
+  endpoint?: string | null;
+  addressingPolicy?: AddressingPolicy;
+  autoDispatch?: boolean;
 }): Promise<{ ok: true; teammate: ChatTeammateRow; inviteToken: string }> {
   return postJson('/api/agent-chat/teammates/connect', params);
 }
 
 export async function disconnectChatTeammateApi(handle: string): Promise<{ ok: true }> {
   return postJson(`/api/agent-chat/teammates/${encodeURIComponent(handle)}/disconnect`, {});
+}
+
+export async function fetchChatRunsApi(room?: string): Promise<{ ok: true; runs: AgentRunRow[] }> {
+  const q = room ? `?room=${encodeURIComponent(room)}` : '';
+  return getJson(`/api/agent-chat/runs${q}`) as Promise<{ ok: true; runs: AgentRunRow[] }>;
+}
+
+export async function stopChatRunApi(runId: string): Promise<{ ok: boolean }> {
+  return postJson(`/api/agent-chat/runs/${encodeURIComponent(runId)}/stop`, {});
 }

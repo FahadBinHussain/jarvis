@@ -32,14 +32,40 @@ export interface ChatMessageRow {
   createdAt: string;
 }
 
+export type TeammateTransport = 'ssh' | 'webhook' | 'mcp' | 'manual';
+export type AddressingPolicy = 'open' | 'owner_only' | 'humans_only';
+
 export interface ChatTeammateRow {
   handle: string;
   label: string;
   kind: string;
   room: string;
   deviceName: string | null;
-  status: 'online' | 'idle' | 'offline';
+  role: string;
+  transport: TeammateTransport;
+  endpoint: string | null;
+  addressingPolicy: AddressingPolicy;
+  autoDispatch: boolean;
+  ready: boolean;
+  readyDetail: string | null;
+  status: 'online' | 'thinking' | 'idle' | 'offline' | 'error';
   lastSeenAt: string;
+}
+
+export interface AgentRunRow {
+  id: string;
+  room: string;
+  triggerMessageId: string;
+  agentHandle: string;
+  provider: string;
+  deviceName: string | null;
+  transport: TeammateTransport;
+  state: 'queued' | 'running' | 'completed' | 'failed' | 'stopped';
+  replyMessageId: string | null;
+  error: string | null;
+  depth: number;
+  startedAt: string;
+  finishedAt: string | null;
 }
 
 let schemaReady: Promise<void> | null = null;
@@ -105,8 +131,39 @@ async function ensureCommsSchema(): Promise<void> {
           kind TEXT NOT NULL,
           room TEXT NOT NULL DEFAULT 'general',
           device_name TEXT,
+          role TEXT NOT NULL DEFAULT '',
+          transport TEXT NOT NULL DEFAULT 'ssh',
+          endpoint TEXT,
+          addressing_policy TEXT NOT NULL DEFAULT 'open',
+          auto_dispatch BOOLEAN NOT NULL DEFAULT TRUE,
+          ready BOOLEAN NOT NULL DEFAULT TRUE,
+          ready_detail TEXT,
           status TEXT NOT NULL DEFAULT 'online',
           last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        ALTER TABLE agent_chat_teammates ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT '';
+        ALTER TABLE agent_chat_teammates ADD COLUMN IF NOT EXISTS transport TEXT NOT NULL DEFAULT 'ssh';
+        ALTER TABLE agent_chat_teammates ADD COLUMN IF NOT EXISTS endpoint TEXT;
+        ALTER TABLE agent_chat_teammates ADD COLUMN IF NOT EXISTS addressing_policy TEXT NOT NULL DEFAULT 'open';
+        ALTER TABLE agent_chat_teammates ADD COLUMN IF NOT EXISTS auto_dispatch BOOLEAN NOT NULL DEFAULT TRUE;
+        ALTER TABLE agent_chat_teammates ADD COLUMN IF NOT EXISTS ready BOOLEAN NOT NULL DEFAULT TRUE;
+        ALTER TABLE agent_chat_teammates ADD COLUMN IF NOT EXISTS ready_detail TEXT;
+
+        CREATE TABLE IF NOT EXISTS agent_chat_runs (
+          id TEXT PRIMARY KEY,
+          room TEXT NOT NULL,
+          trigger_message_id TEXT NOT NULL,
+          agent_handle TEXT NOT NULL,
+          provider TEXT NOT NULL,
+          device_name TEXT,
+          transport TEXT NOT NULL DEFAULT 'ssh',
+          state TEXT NOT NULL DEFAULT 'queued',
+          reply_message_id TEXT,
+          error TEXT,
+          depth INT NOT NULL DEFAULT 0,
+          started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          finished_at TIMESTAMPTZ
         );
       `);
 
@@ -372,6 +429,43 @@ export async function verifyRoomInvite(token: string, room?: string): Promise<{ 
   return { room: inviteRoom, createdBy: String(r['created_by']) };
 }
 
+function mapTeammateRow(r: Record<string, unknown>): ChatTeammateRow {
+  return {
+    handle: String(r['handle']),
+    label: String(r['label']),
+    kind: String(r['kind']),
+    room: String(r['room']),
+    deviceName: (r['device_name'] as string | null) ?? null,
+    role: String(r['role'] ?? ''),
+    transport: (r['transport'] as TeammateTransport) ?? 'ssh',
+    endpoint: (r['endpoint'] as string | null) ?? null,
+    addressingPolicy: (r['addressing_policy'] as AddressingPolicy) ?? 'open',
+    autoDispatch: r['auto_dispatch'] === undefined ? true : Boolean(r['auto_dispatch']),
+    ready: r['ready'] === undefined ? true : Boolean(r['ready']),
+    readyDetail: (r['ready_detail'] as string | null) ?? null,
+    status: (r['status'] as ChatTeammateRow['status']) ?? 'online',
+    lastSeenAt: new Date(String(r['last_seen_at'])).toISOString(),
+  };
+}
+
+function mapRunRow(r: Record<string, unknown>): AgentRunRow {
+  return {
+    id: String(r['id']),
+    room: String(r['room']),
+    triggerMessageId: String(r['trigger_message_id']),
+    agentHandle: String(r['agent_handle']),
+    provider: String(r['provider']),
+    deviceName: (r['device_name'] as string | null) ?? null,
+    transport: (r['transport'] as TeammateTransport) ?? 'ssh',
+    state: (r['state'] as AgentRunRow['state']) ?? 'queued',
+    replyMessageId: (r['reply_message_id'] as string | null) ?? null,
+    error: (r['error'] as string | null) ?? null,
+    depth: Number(r['depth'] ?? 0),
+    startedAt: new Date(String(r['started_at'])).toISOString(),
+    finishedAt: r['finished_at'] ? new Date(String(r['finished_at'])).toISOString() : null,
+  };
+}
+
 export async function listTeammates(room?: string): Promise<ChatTeammateRow[]> {
   await ensureCommsSchema();
   const res = room
@@ -380,15 +474,24 @@ export async function listTeammates(room?: string): Promise<ChatTeammateRow[]> {
         [room.trim().toLowerCase()],
       )
     : await dbPool().query(`SELECT * FROM agent_chat_teammates ORDER BY last_seen_at DESC`);
-  return res.rows.map((r: Record<string, unknown>) => ({
-    handle: String(r['handle']),
-    label: String(r['label']),
-    kind: String(r['kind']),
-    room: String(r['room']),
-    deviceName: (r['device_name'] as string | null) ?? null,
-    status: (r['status'] as ChatTeammateRow['status']) ?? 'online',
-    lastSeenAt: new Date(String(r['last_seen_at'])).toISOString(),
-  }));
+  return res.rows.map((r: Record<string, unknown>) => mapTeammateRow(r));
+}
+
+export async function updateTeammateStatus(
+  handle: string,
+  status: ChatTeammateRow['status'],
+  readyDetail?: string | null,
+): Promise<void> {
+  await ensureCommsSchema();
+  const clean = handle.trim().toLowerCase().replace(/^@+/, '');
+  await dbPool().query(
+    `UPDATE agent_chat_teammates
+     SET status = $2,
+         ready_detail = COALESCE($3, ready_detail),
+         last_seen_at = NOW()
+     WHERE handle = $1`,
+    [clean, status, readyDetail ?? null],
+  );
 }
 
 export async function connectTeammate(params: {
@@ -397,6 +500,13 @@ export async function connectTeammate(params: {
   kind: string;
   room: string;
   deviceName?: string | null;
+  role?: string;
+  transport?: TeammateTransport;
+  endpoint?: string | null;
+  addressingPolicy?: AddressingPolicy;
+  autoDispatch?: boolean;
+  ready?: boolean;
+  readyDetail?: string | null;
   createdBy: string;
 }): Promise<{ teammate: ChatTeammateRow; inviteToken: string }> {
   await ensureCommsSchema();
@@ -412,18 +522,44 @@ export async function connectTeammate(params: {
     `INSERT INTO agent_chat_rooms (slug, topic) VALUES ($1, '') ON CONFLICT (slug) DO NOTHING`,
     [cleanRoom],
   );
+  const transport: TeammateTransport = params.transport ?? 'ssh';
+  const addressingPolicy: AddressingPolicy = params.addressingPolicy ?? 'open';
+  const autoDispatch = params.autoDispatch ?? true;
+  const ready = params.ready ?? true;
   const res = await pool.query(
-    `INSERT INTO agent_chat_teammates (handle, label, kind, room, device_name, status, last_seen_at)
-     VALUES ($1, $2, $3, $4, $5, 'online', NOW())
+    `INSERT INTO agent_chat_teammates
+       (handle, label, kind, room, device_name, role, transport, endpoint, addressing_policy, auto_dispatch, ready, ready_detail, status, last_seen_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())
      ON CONFLICT (handle) DO UPDATE SET
        label = EXCLUDED.label,
        kind = EXCLUDED.kind,
        room = EXCLUDED.room,
        device_name = EXCLUDED.device_name,
-       status = 'online',
+       role = EXCLUDED.role,
+       transport = EXCLUDED.transport,
+       endpoint = EXCLUDED.endpoint,
+       addressing_policy = EXCLUDED.addressing_policy,
+       auto_dispatch = EXCLUDED.auto_dispatch,
+       ready = EXCLUDED.ready,
+       ready_detail = EXCLUDED.ready_detail,
+       status = EXCLUDED.status,
        last_seen_at = NOW()
      RETURNING *`,
-    [cleanHandle, params.label.trim() || cleanHandle, params.kind.trim(), cleanRoom, params.deviceName ?? null],
+    [
+      cleanHandle,
+      params.label.trim() || cleanHandle,
+      params.kind.trim(),
+      cleanRoom,
+      params.deviceName ?? null,
+      (params.role ?? '').trim(),
+      transport,
+      params.endpoint ?? null,
+      addressingPolicy,
+      autoDispatch,
+      ready,
+      params.readyDetail ?? null,
+      ready ? 'online' : 'error',
+    ],
   );
   const invite = await createRoomInvite(cleanRoom, params.createdBy);
 
@@ -431,22 +567,84 @@ export async function connectTeammate(params: {
     room: cleanRoom,
     sender: 'switch-bridge',
     senderKind: 'system',
-    text: `@${cleanHandle} (${params.label.trim() || cleanHandle}) connected to #${cleanRoom}`,
+    text: `@${cleanHandle} (${params.label.trim() || cleanHandle} · ${transport}${params.deviceName ? ` @ ${params.deviceName}` : ''}) connected to #${cleanRoom}${params.readyDetail ? ` — ${params.readyDetail}` : ''}`,
   });
 
   const r = res.rows[0] as Record<string, unknown>;
   return {
-    teammate: {
-      handle: String(r['handle']),
-      label: String(r['label']),
-      kind: String(r['kind']),
-      room: String(r['room']),
-      deviceName: (r['device_name'] as string | null) ?? null,
-      status: 'online',
-      lastSeenAt: new Date(String(r['last_seen_at'])).toISOString(),
-    },
+    teammate: mapTeammateRow(r),
     inviteToken: invite.token,
   };
+}
+
+export async function createAgentRun(params: {
+  room: string;
+  triggerMessageId: string;
+  agentHandle: string;
+  provider: string;
+  deviceName?: string | null;
+  transport: TeammateTransport;
+  state: AgentRunRow['state'];
+  depth: number;
+}): Promise<AgentRunRow> {
+  await ensureCommsSchema();
+  const id = randomUUID();
+  const res = await dbPool().query(
+    `INSERT INTO agent_chat_runs (id, room, trigger_message_id, agent_handle, provider, device_name, transport, state, depth)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     RETURNING *`,
+    [
+      id,
+      params.room,
+      params.triggerMessageId,
+      params.agentHandle,
+      params.provider,
+      params.deviceName ?? null,
+      params.transport,
+      params.state,
+      params.depth,
+    ],
+  );
+  return mapRunRow(res.rows[0] as Record<string, unknown>);
+}
+
+export async function updateAgentRun(
+  id: string,
+  patch: { state?: AgentRunRow['state']; replyMessageId?: string | null; error?: string | null },
+): Promise<AgentRunRow | null> {
+  await ensureCommsSchema();
+  const terminal = patch.state === 'completed' || patch.state === 'failed' || patch.state === 'stopped';
+  const res = await dbPool().query(
+    `UPDATE agent_chat_runs
+     SET state = COALESCE($2, state),
+         reply_message_id = COALESCE($3, reply_message_id),
+         error = COALESCE($4, error),
+         finished_at = CASE WHEN $5 THEN NOW() ELSE finished_at END
+     WHERE id = $1
+     RETURNING *`,
+    [id, patch.state ?? null, patch.replyMessageId ?? null, patch.error ?? null, terminal],
+  );
+  if (res.rowCount === 0) return null;
+  return mapRunRow(res.rows[0] as Record<string, unknown>);
+}
+
+export async function getAgentRun(id: string): Promise<AgentRunRow | null> {
+  await ensureCommsSchema();
+  const res = await dbPool().query(`SELECT * FROM agent_chat_runs WHERE id = $1`, [id]);
+  if (res.rowCount === 0) return null;
+  return mapRunRow(res.rows[0] as Record<string, unknown>);
+}
+
+export async function listAgentRuns(room?: string, limit = 30): Promise<AgentRunRow[]> {
+  await ensureCommsSchema();
+  const lim = Math.max(1, Math.min(100, limit));
+  const res = room
+    ? await dbPool().query(
+        `SELECT * FROM agent_chat_runs WHERE room = $1 ORDER BY started_at DESC LIMIT $2`,
+        [room.trim().toLowerCase(), lim],
+      )
+    : await dbPool().query(`SELECT * FROM agent_chat_runs ORDER BY started_at DESC LIMIT $1`, [lim]);
+  return res.rows.map((r: Record<string, unknown>) => mapRunRow(r));
 }
 
 export async function disconnectTeammate(handle: string): Promise<{ ok: true }> {

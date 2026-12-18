@@ -476,7 +476,7 @@ export function isDeviceVaultRoute(method: string, pathname: string): boolean {
   if (method === 'POST' && pathname === '/api/vault/broker/read') return true;
   if (method === 'POST' && pathname === '/api/vault/broker/write') return true;
   if (method === 'GET' && pathname === '/api/announcements') return true;
-  if (pathname === '/api/agent-chat/rooms' || pathname === '/api/agent-chat/messages' || pathname === '/api/agent-chat/teammates' || pathname === '/api/agent-chat/inbox' || pathname.startsWith('/api/agent-chat/attachments/')) return true;
+  if (pathname === '/api/agent-chat/rooms' || pathname === '/api/agent-chat/messages' || pathname === '/api/agent-chat/teammates' || pathname === '/api/agent-chat/inbox' || pathname === '/api/agent-chat/mcp' || pathname === '/api/agent-chat/runs' || pathname.startsWith('/api/agent-chat/attachments/')) return true;
   return false;
 }
 

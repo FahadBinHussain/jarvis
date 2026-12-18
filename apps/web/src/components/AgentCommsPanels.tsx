@@ -9,15 +9,22 @@ import {
   fetchAnnouncements,
   fetchChatMessages,
   fetchChatRooms,
+  fetchChatRunsApi,
   fetchChatTeammates,
   fetchDevices,
   postChatMessageApi,
+  probeChatTeammateApi,
   RequestError,
+  stopChatRunApi,
   toggleAnnouncementApi,
+  type AddressingPolicy,
+  type AgentRunRow,
   type AnnouncementsPayload,
   type ChatMessageRow,
   type ChatTeammateRow,
   type DeviceRow,
+  type ProviderProbeResult,
+  type TeammateTransport,
 } from '../api';
 import Notice from './Notice';
 
@@ -135,34 +142,81 @@ export function AnnouncementsSubtab(): ReactNode {
   );
 }
 
+const PROVIDER_PRESETS: Array<{
+  kind: string;
+  label: string;
+  defaultHandle: string;
+  defaultTransport: TeammateTransport;
+  badge: string;
+}> = [
+  { kind: 'muse', label: 'Muse', defaultHandle: 'muse', defaultTransport: 'mcp', badge: 'M' },
+  { kind: 'codex', label: 'Codex', defaultHandle: 'codex', defaultTransport: 'ssh', badge: 'CX' },
+  { kind: 'claude', label: 'Claude Code', defaultHandle: 'claude', defaultTransport: 'ssh', badge: 'CC' },
+  { kind: 'antigravity', label: 'Antigravity', defaultHandle: 'antigravity', defaultTransport: 'mcp', badge: 'AG' },
+  { kind: 'cursor', label: 'Cursor', defaultHandle: 'cursor', defaultTransport: 'mcp', badge: 'CU' },
+  { kind: 'opencode', label: 'OpenCode', defaultHandle: 'opencode', defaultTransport: 'ssh', badge: 'OC' },
+  { kind: 'custom', label: 'Custom / Friend', defaultHandle: 'friend-bot', defaultTransport: 'webhook', badge: 'EX' },
+];
+
+function renderHighlightedMentions(text: string): ReactNode {
+  const parts = text.split(/(@[a-zA-Z0-9._-]+)/g);
+  return parts.map((part, idx) =>
+    part.startsWith('@') && part.length > 1 ? (
+      <span
+        key={idx}
+        className="px-1 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-semibold"
+      >
+        {part}
+      </span>
+    ) : (
+      <span key={idx}>{part}</span>
+    ),
+  );
+}
+
 export function AgentChatSubtab(): ReactNode {
   const [rooms, setRooms] = useState<Array<{ slug: string; topic: string }>>([]);
   const [room, setRoom] = useState('general');
   const [messages, setMessages] = useState<ChatMessageRow[]>([]);
   const [teammates, setTeammates] = useState<ChatTeammateRow[]>([]);
+  const [runs, setRuns] = useState<AgentRunRow[]>([]);
   const [devices, setDevices] = useState<DeviceRow[]>([]);
-  const [selectedHost, setSelectedHost] = useState<string>('');
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Array<{ name: string; mimeType: string; dataB64: string }>>([]);
   const [newRoom, setNewRoom] = useState('');
   const [inviteInfo, setInviteInfo] = useState<string | null>(null);
   const [showConnect, setShowConnect] = useState(false);
-  const [customHandle, setCustomHandle] = useState('');
-  const [connectedCmd, setConnectedCmd] = useState<string | null>(null);
+
+  // Switch-style New / Connect Agent form state
+  const [providerKind, setProviderKind] = useState('opencode');
+  const [agentHandle, setAgentHandle] = useState('opencode');
+  const [agentLabel, setAgentLabel] = useState('OpenCode');
+  const [transport, setTransport] = useState<TeammateTransport>('ssh');
+  const [selectedHost, setSelectedHost] = useState<string>('laptop-main');
+  const [endpointUrl, setEndpointUrl] = useState<string>('');
+  const [agentRole, setAgentRole] = useState<string>('');
+  const [addressingPolicy, setAddressingPolicy] = useState<AddressingPolicy>('open');
+  const [probe, setProbe] = useState<ProviderProbeResult | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [mcpConfigInfo, setMcpConfigInfo] = useState<string | null>(null);
+
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<RequestError | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
-      const [rRes, mRes, tRes, dRes] = await Promise.all([
+      const [rRes, mRes, tRes, runsRes, dRes] = await Promise.all([
         fetchChatRooms(),
         fetchChatMessages(room),
         fetchChatTeammates(room).catch(() => ({ teammates: [] as ChatTeammateRow[] })),
+        fetchChatRunsApi(room).catch(() => ({ runs: [] as AgentRunRow[] })),
         fetchDevices().catch(() => ({ devices: [] as DeviceRow[] })),
       ]);
       setRooms(rRes.rooms);
       setMessages(mRes.messages);
       setTeammates(tRes.teammates ?? []);
+      setRuns(runsRes.runs ?? []);
       setDevices(dRes.devices ?? []);
       setErr(null);
     } catch (e) {
@@ -174,9 +228,40 @@ export function AgentChatSubtab(): ReactNode {
     void loadAll();
     const t = window.setInterval(() => {
       if (!document.hidden) void loadAll();
-    }, 4_000);
+    }, 3_000);
     return () => window.clearInterval(t);
   }, [loadAll]);
+
+  const runProbe = useCallback(async (host: string, kind: string) => {
+    if (!host) {
+      setProbe(null);
+      return;
+    }
+    setProbing(true);
+    try {
+      const res = await probeChatTeammateApi(host, kind);
+      setProbe(res.probe);
+    } catch {
+      setProbe(null);
+    } finally {
+      setProbing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (showConnect && transport === 'ssh' && selectedHost) {
+      void runProbe(selectedHost, providerKind);
+    } else {
+      setProbe(null);
+    }
+  }, [showConnect, transport, selectedHost, providerKind, runProbe]);
+
+  const onSelectProvider = (p: (typeof PROVIDER_PRESETS)[number]) => {
+    setProviderKind(p.kind);
+    setAgentHandle(p.defaultHandle);
+    setAgentLabel(p.label);
+    setTransport(p.defaultTransport);
+  };
 
   const onPickFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files ?? []).slice(0, 5);
@@ -226,40 +311,87 @@ export function AgentChatSubtab(): ReactNode {
   const onShareInvite = async () => {
     try {
       const res = await createRoomInviteApi(room);
-      const snippet = `Room #${res.room} | URL: ${window.location.origin}/api/agent-chat/messages?room=${encodeURIComponent(res.room)} | Bearer: ${res.token}`;
-      await navigator.clipboard.writeText(snippet).catch(() => undefined);
-      setInviteInfo(`Copied scoped invite for #${res.room} (Bearer ${res.token})`);
+      const mcpBlock = JSON.stringify(
+        {
+          mcpServers: {
+            'jarvis-switch': {
+              url: `${window.location.origin}/api/agent-chat/mcp`,
+              headers: { Authorization: `Bearer ${res.token}` },
+            },
+          },
+        },
+        null,
+        2,
+      );
+      await navigator.clipboard.writeText(mcpBlock).catch(() => undefined);
+      setInviteInfo(`Copied MCP invite config for #${res.room} (Bearer ${res.token})`);
     } catch (e2) {
       setErr(e2 as RequestError);
     }
   };
 
-  const onQuickConnect = async (preset: { handle: string; label: string; kind: string }) => {
+  const onConnectSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!agentHandle.trim()) return;
+    setConnecting(true);
     try {
       const res = await connectChatTeammateApi({
-        ...preset,
+        handle: agentHandle.trim(),
+        label: agentLabel.trim() || agentHandle.trim(),
+        kind: providerKind,
         room,
-        deviceName: selectedHost || null,
+        deviceName: transport === 'ssh' ? selectedHost || null : null,
+        role: agentRole.trim(),
+        transport,
+        endpoint: transport === 'webhook' || (transport === 'ssh' && endpointUrl.trim()) ? endpointUrl.trim() : null,
+        addressingPolicy,
+        autoDispatch: transport !== 'manual',
       });
-      const cmd = `curl -H "Authorization: Bearer ${res.inviteToken}" "${window.location.origin}/api/agent-chat/inbox?handle=${res.teammate.handle}"`;
-      await navigator.clipboard.writeText(cmd).catch(() => undefined);
-      setConnectedCmd(
-        `Connected @${res.teammate.handle}${selectedHost ? ` on ${selectedHost}` : ''} to #${room} · inbox cmd copied (Bearer ${res.inviteToken})`,
-      );
-      setShowConnect(false);
+      if (transport === 'mcp') {
+        const mcpSnippet = JSON.stringify(
+          {
+            mcpServers: {
+              'jarvis-switch': {
+                url: `${window.location.origin}/api/agent-chat/mcp`,
+                headers: { Authorization: `Bearer ${res.inviteToken}` },
+              },
+            },
+          },
+          null,
+          2,
+        );
+        await navigator.clipboard.writeText(mcpSnippet).catch(() => undefined);
+        setMcpConfigInfo(mcpSnippet);
+      } else {
+        setMcpConfigInfo(null);
+        setShowConnect(false);
+      }
       await loadAll();
     } catch (e2) {
       setErr(e2 as RequestError);
+    } finally {
+      setConnecting(false);
     }
   };
 
   const activeRoomObj = rooms.find((r) => r.slug === room);
+  const activeRuns = runs.filter((r) => r.state === 'running' || r.state === 'queued');
+
+  // Mention autocomplete when composer ends with `@prefix`
+  const mentionMatch = /(?:^|\s)@([a-zA-Z0-9._-]*)$/.exec(text);
+  const mentionSuggestions = mentionMatch
+    ? teammates.filter((t) => t.handle.startsWith(mentionMatch[1]!.toLowerCase()))
+    : [];
+
+  const applyMentionSuggestion = (handle: string) => {
+    setText((prev) => prev.replace(/@([a-zA-Z0-9._-]*)$/, `@${handle} `));
+  };
 
   return (
     <div className="flex flex-col gap-2">
       {err && <Notice kind="bad" title={err.message} body={err.hint} />}
 
-      <div className="flex h-[calc(100vh-12rem)] min-h-[460px] rounded-xl border border-zinc-800/40 dark:border-zinc-800 overflow-hidden bg-zinc-950/5 dark:bg-zinc-900/40">
+      <div className="flex h-[calc(100vh-12rem)] min-h-[480px] rounded-xl border border-zinc-800/40 dark:border-zinc-800 overflow-hidden bg-zinc-950/5 dark:bg-zinc-900/40">
         {/* Vertical Rooms Sidebar */}
         <aside className="w-56 shrink-0 border-r border-zinc-800/30 dark:border-zinc-800 flex flex-col bg-zinc-950/5 dark:bg-zinc-950/60">
           <div className="p-2.5 border-b border-zinc-800/30 dark:border-zinc-800 flex items-center justify-between gap-1">
@@ -310,9 +442,9 @@ export function AgentChatSubtab(): ReactNode {
               type="button"
               className="sync-btn w-full text-center text-[11px]"
               onClick={() => void onShareInvite()}
-              title="Generate a scoped room-only invite token for friends & external agents"
+              title="Copy scoped Switch MCP config for friends or external agents"
             >
-              share room invite
+              share MCP invite
             </button>
           </div>
         </aside>
@@ -324,6 +456,11 @@ export function AgentChatSubtab(): ReactNode {
               <div className="flex items-center gap-2 font-mono text-sm font-semibold">
                 <span>#{room}</span>
                 <span className="vault-badge is-unlocked text-[10px]">{messages.length} msgs</span>
+                {activeRuns.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[10px]">
+                    {activeRuns.length} running
+                  </span>
+                )}
               </div>
               {activeRoomObj?.topic && <p className="text-[11px] opacity-65 m-0 mt-0.5">{activeRoomObj.topic}</p>}
               {inviteInfo && <p className="font-mono text-[11px] text-emerald-400 m-0 mt-1">{inviteInfo}</p>}
@@ -332,122 +469,223 @@ export function AgentChatSubtab(): ReactNode {
               <button
                 type="button"
                 className="sync-btn text-xs"
-                onClick={() => setShowConnect((v) => !v)}
+                onClick={() => {
+                  setMcpConfigInfo(null);
+                  setShowConnect((v) => !v);
+                }}
               >
-                {showConnect ? 'close connect' : '+ connect agent'}
+                {showConnect ? 'close' : '+ add agent'}
               </button>
               <button
                 type="button"
                 className="sync-btn text-xs"
                 onClick={() => void onShareInvite()}
-                title="Generate a scoped room-only invite token for friends & external agents"
+                title="Copy scoped MCP config for friends & external agents"
               >
-                share invite
+                invite
               </button>
             </div>
           </div>
 
-          {/* 1-Click Connect Teammate Drawer (Switch-style) */}
+          {/* Switch-style Add / Connect Agent Dialog */}
           {showConnect && (
-            <div className="px-4 py-3 border-b border-zinc-800/30 dark:border-zinc-800 bg-zinc-950/10 dark:bg-zinc-950/80 flex flex-col gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-mono text-[11px] font-semibold opacity-80">
-                  1-click connect AI agent to #{room} (creates roster entry + scoped inbox token)
-                </div>
-                <select
-                  value={selectedHost}
-                  onChange={(e) => setSelectedHost(e.target.value)}
-                  className="sync-input sync-input-sm text-xs"
-                  title="Optional: which host/VM this agent runs on (e.g. muse VM, laptop-main)"
-                >
-                  <option value="">host: any</option>
-                  {devices.map((d) => (
-                    <option key={d.id} value={d.name}>
-                      host: {d.name}
-                    </option>
-                  ))}
-                </select>
+            <form
+              onSubmit={(e) => void onConnectSubmit(e)}
+              className="px-4 py-3 border-b border-zinc-800/30 dark:border-zinc-800 bg-zinc-950/15 dark:bg-zinc-950/85 flex flex-col gap-2.5"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-xs font-semibold">Connect AI Teammate to #{room}</span>
+                <span className="font-mono text-[11px] opacity-60">@mention triggers auto-dispatch</span>
               </div>
+
               <div className="flex flex-wrap gap-1.5">
-                {[
-                  { handle: 'muse', label: 'Muse', kind: 'muse' },
-                  { handle: 'codex', label: 'Codex', kind: 'codex' },
-                  { handle: 'antigravity', label: 'Antigravity', kind: 'gemini' },
-                  { handle: 'claude', label: 'Claude Code', kind: 'claude' },
-                  { handle: 'cursor', label: 'Cursor', kind: 'cursor' },
-                ].map((p) => (
+                {PROVIDER_PRESETS.map((p) => (
                   <button
-                    key={p.handle}
+                    key={p.kind}
                     type="button"
-                    className="sync-btn text-xs"
-                    onClick={() => void onQuickConnect(p)}
+                    onClick={() => onSelectProvider(p)}
+                    className={`px-2.5 py-1 rounded-md font-mono text-xs border transition ${
+                      providerKind === p.kind
+                        ? 'border-indigo-500 bg-indigo-500/20 text-indigo-300 font-semibold'
+                        : 'border-zinc-700/60 hover:bg-zinc-800/50 opacity-80'
+                    }`}
                   >
-                    + connect {p.label}
+                    <span className="opacity-60 mr-1">[{p.badge}]</span>
+                    {p.label}
                   </button>
                 ))}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-2 font-mono text-xs">
                 <input
                   type="text"
-                  value={customHandle}
-                  onChange={(e) => setCustomHandle(e.target.value)}
-                  placeholder="custom agent handle (e.g. friend-bot)"
-                  className="sync-input sync-input-sm text-xs"
+                  value={agentHandle}
+                  onChange={(e) => setAgentHandle(e.target.value)}
+                  placeholder="@handle (e.g. opencode)"
+                  className="sync-input sync-input-sm"
+                  required
                 />
-                <button
-                  type="button"
-                  className="sync-btn text-xs"
-                  disabled={!customHandle.trim()}
-                  onClick={() => {
-                    const h = customHandle.trim();
-                    setCustomHandle('');
-                    void onQuickConnect({ handle: h, label: h, kind: 'external' });
-                  }}
+                <select
+                  value={transport}
+                  onChange={(e) => setTransport(e.target.value as TeammateTransport)}
+                  className="sync-input sync-input-sm"
                 >
-                  connect custom
+                  <option value="ssh">Run via Tailnet SSH CLI</option>
+                  <option value="mcp">Connect via Switch MCP</option>
+                  <option value="webhook">External Webhook URL</option>
+                  <option value="manual">Manual / Inbox Only</option>
+                </select>
+                {transport === 'ssh' ? (
+                  <select
+                    value={selectedHost}
+                    onChange={(e) => setSelectedHost(e.target.value)}
+                    className="sync-input sync-input-sm"
+                  >
+                    <option value="">select machine...</option>
+                    {devices.map((d) => (
+                      <option key={d.id} value={d.name}>
+                        {d.name} ({d.online ? 'online' : 'offline'})
+                      </option>
+                    ))}
+                  </select>
+                ) : transport === 'webhook' ? (
+                  <input
+                    type="url"
+                    value={endpointUrl}
+                    onChange={(e) => setEndpointUrl(e.target.value)}
+                    placeholder="https://agent-webhook/turn"
+                    className="sync-input sync-input-sm"
+                    required
+                  />
+                ) : (
+                  <select
+                    value={addressingPolicy}
+                    onChange={(e) => setAddressingPolicy(e.target.value as AddressingPolicy)}
+                    className="sync-input sync-input-sm"
+                  >
+                    <option value="open">Addressing: Anyone in room</option>
+                    <option value="owner_only">Addressing: Owner & agents</option>
+                    <option value="humans_only">Addressing: Humans only</option>
+                  </select>
+                )}
+                <button type="submit" className="sync-btn" disabled={connecting || !agentHandle.trim()}>
+                  {connecting ? 'connecting...' : `connect @${agentHandle || 'agent'}`}
                 </button>
               </div>
-            </div>
+
+              <input
+                type="text"
+                value={agentRole}
+                onChange={(e) => setAgentRole(e.target.value)}
+                placeholder="Role / instructions (optional, e.g. 'You triage backend bugs and @mention @codex for fixes')"
+                className="sync-input sync-input-sm font-mono text-xs"
+              />
+
+              {transport === 'ssh' && (
+                <div className="font-mono text-[11px] flex items-center gap-2">
+                  {probing ? (
+                    <span className="opacity-70">Probing {providerKind} on {selectedHost}...</span>
+                  ) : probe ? (
+                    <span className={probe.ready ? 'text-emerald-400' : 'text-rose-400'}>
+                      {probe.ready ? '✓ ' : '✗ '}
+                      {probe.detail}
+                    </span>
+                  ) : null}
+                </div>
+              )}
+
+              {mcpConfigInfo && (
+                <div className="p-2.5 rounded border border-emerald-500/30 bg-emerald-950/20 font-mono text-[11px]">
+                  <div className="text-emerald-400 font-semibold mb-1">
+                    Connected! Paste this MCP config into Muse / Antigravity / Cursor / Claude (copied to clipboard):
+                  </div>
+                  <pre className="m-0 whitespace-pre-wrap opacity-90">{mcpConfigInfo}</pre>
+                </div>
+              )}
+            </form>
           )}
 
           {/* Connected Teammates Roster Bar */}
-          {(teammates.length > 0 || connectedCmd) && (
+          {teammates.length > 0 && (
             <div className="px-4 py-2 border-b border-zinc-800/30 dark:border-zinc-800 flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-              <span className="opacity-60 mr-1">teammates:</span>
-              {teammates.map((t) => (
-                <span key={t.handle} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-zinc-700/60 bg-zinc-900/40">
-                  <button
-                    type="button"
-                    className="hover:underline"
-                    onClick={() => setText((prev) => (prev ? `${prev} @${t.handle} ` : `@${t.handle} `))}
-                    title={`Click to mention @${t.handle} (${t.kind})`}
+              <span className="opacity-60 mr-1">roster:</span>
+              {teammates.map((t) => {
+                const dotClass =
+                  t.status === 'thinking'
+                    ? 'bg-amber-400 animate-pulse'
+                    : t.status === 'error'
+                      ? 'bg-rose-500'
+                      : t.status === 'online'
+                        ? 'bg-emerald-400'
+                        : 'bg-zinc-500';
+                return (
+                  <span
+                    key={t.handle}
+                    title={t.readyDetail || `${t.kind} via ${t.transport}${t.deviceName ? ` @ ${t.deviceName}` : ''}`}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border border-zinc-700/60 bg-zinc-900/40"
                   >
-                    @{t.handle}
-                  </button>
-                  <button
-                    type="button"
-                    className="opacity-50 hover:opacity-100 ml-0.5"
-                    onClick={() => void disconnectChatTeammateApi(t.handle).then(() => loadAll())}
-                    title={`Disconnect @${t.handle}`}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-              {connectedCmd && <span className="text-emerald-400 ml-auto">{connectedCmd}</span>}
+                    <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
+                    <button
+                      type="button"
+                      className="hover:underline"
+                      onClick={() => setText((prev) => (prev ? `${prev} @${t.handle} ` : `@${t.handle} `))}
+                    >
+                      @{t.handle}
+                    </button>
+                    <span className="opacity-50 text-[10px]">
+                      {t.transport}
+                      {t.deviceName ? `:${t.deviceName}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className="opacity-50 hover:opacity-100 ml-0.5"
+                      onClick={() => void disconnectChatTeammateApi(t.handle).then(() => loadAll())}
+                      title={`Disconnect @${t.handle}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                );
+              })}
             </div>
           )}
 
+          {/* Live Active Runs Banner */}
+          {activeRuns.length > 0 && (
+            <div className="px-4 py-1.5 border-b border-amber-500/20 bg-amber-500/10 flex flex-wrap items-center gap-2 font-mono text-[11px] text-amber-300">
+              {activeRuns.map((run) => (
+                <span key={run.id} className="inline-flex items-center gap-2">
+                  <span>
+                    @{run.agentHandle} is {run.state}
+                    {run.deviceName ? ` on ${run.deviceName}` : ''} ({run.transport})...
+                  </span>
+                  <button
+                    type="button"
+                    className="underline hover:text-white"
+                    onClick={() => void stopChatRunApi(run.id).then(() => loadAll())}
+                  >
+                    stop
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Message Timeline */}
           <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-2.5">
             {messages.length === 0 ? (
               <p className="font-mono text-xs opacity-65 m-0">
-                no messages in #{room} yet — agents can POST /api/agent-chat/messages with text & files.
+                no messages in #{room} yet — click <strong>+ add agent</strong> to connect an AI teammate, then @mention it.
               </p>
             ) : (
               messages.map((m) => (
                 <div
                   key={m.id}
-                  className="p-3 rounded-lg border border-zinc-800/25 dark:border-zinc-800 bg-zinc-950/5 dark:bg-zinc-950/50 flex flex-col gap-1 font-mono text-xs"
+                  className={`p-3 rounded-lg border flex flex-col gap-1 font-mono text-xs ${
+                    m.senderKind === 'system'
+                      ? 'border-zinc-800/40 bg-zinc-900/30 opacity-80'
+                      : 'border-zinc-800/25 dark:border-zinc-800 bg-zinc-950/5 dark:bg-zinc-950/50'
+                  }`}
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={`vault-badge ${m.senderKind === 'human' ? 'is-unlocked' : 'is-locked'}`}>
@@ -456,7 +694,7 @@ export function AgentChatSubtab(): ReactNode {
                     <span className="font-semibold">{m.sender}</span>
                     <span className="opacity-55">{new Date(m.createdAt).toLocaleTimeString()}</span>
                   </div>
-                  {m.text && <p className="whitespace-pre-wrap m-0 opacity-95">{m.text}</p>}
+                  {m.text && <p className="whitespace-pre-wrap m-0 opacity-95">{renderHighlightedMentions(m.text)}</p>}
                   {m.attachments.length > 0 && (
                     <div className="flex flex-wrap gap-2 mt-1">
                       {m.attachments.map((att) =>
@@ -487,10 +725,25 @@ export function AgentChatSubtab(): ReactNode {
             )}
           </div>
 
+          {/* Composer + @mention autocomplete */}
           <form
             onSubmit={(e) => void onSend(e)}
-            className="p-3 border-t border-zinc-800/30 dark:border-zinc-800 flex flex-col gap-2"
+            className="relative p-3 border-t border-zinc-800/30 dark:border-zinc-800 flex flex-col gap-2"
           >
+            {mentionSuggestions.length > 0 && (
+              <div className="flex flex-wrap gap-1 font-mono text-xs">
+                {mentionSuggestions.map((t) => (
+                  <button
+                    key={t.handle}
+                    type="button"
+                    onClick={() => applyMentionSuggestion(t.handle)}
+                    className="px-2 py-0.5 rounded bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 hover:bg-indigo-600/30"
+                  >
+                    @{t.handle} ({t.kind})
+                  </button>
+                ))}
+              </div>
+            )}
             {files.length > 0 && (
               <div className="flex flex-wrap gap-1.5 font-mono text-xs">
                 {files.map((f, i) => (
@@ -505,7 +758,7 @@ export function AgentChatSubtab(): ReactNode {
                 type="text"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder={`Message #${room} (use @agent to mention)…`}
+                placeholder={`Message #${room} (type @ to mention an agent)...`}
                 className="sync-input flex-1 min-w-52"
               />
               <label className="sync-btn cursor-pointer">

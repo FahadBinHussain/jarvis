@@ -11,6 +11,7 @@ import {
   disconnectTeammate,
   getAnnouncementsPayload,
   getChatAttachment,
+  listAgentRuns,
   listChatMessages,
   listChatRooms,
   listMentionInbox,
@@ -19,6 +20,12 @@ import {
   toggleAnnouncement,
   verifyRoomInvite,
 } from './agent-comms.js';
+import {
+  dispatchMentionsForMessage,
+  handleSwitchMcpRequest,
+  probeAgentOnDevice,
+  stopRunById,
+} from './agent-runner.js';
 import { ApiKeyAuthError, isApiKeyFormat, verifyApiKey } from './apikeys.js';
 import { authenticate } from './auth.js';
 import { parseZodBody, rejectForeignOriginHono } from './hono-bridge.js';
@@ -44,6 +51,16 @@ const connectTeammateSchema = z.object({
   kind: z.string().trim().default('agent'),
   room: z.string().trim().default('general'),
   deviceName: z.string().nullable().optional(),
+  role: z.string().optional(),
+  transport: z.enum(['ssh', 'webhook', 'mcp', 'manual']).default('ssh'),
+  endpoint: z.string().nullable().optional(),
+  addressingPolicy: z.enum(['open', 'owner_only', 'humans_only']).default('open'),
+  autoDispatch: z.boolean().default(true),
+});
+
+const probeTeammateSchema = z.object({
+  deviceName: z.string().trim().min(1),
+  kind: z.string().trim().min(1),
 });
 
 const postMessageSchema = z.object({
@@ -217,15 +234,53 @@ export function createAgentCommsApp(
     }
   });
 
+  app.post('/api/agent-chat/teammates/probe', async (c) => {
+    const denied = rejectForeignOriginHono(c, allowedOrigins, 'probe an agent provider');
+    if (denied) return denied;
+    const body = await parseZodBody(c, probeTeammateSchema, 'send JSON { deviceName, kind }');
+    if (!body.ok) return body.response;
+    try {
+      const caller = await resolveCommsCaller(rawReqRef(), c.req.path, c.req.method);
+      if (caller.inviteRoom) {
+        return c.json({ ok: false, error: 'invited guests cannot probe workspace machines' }, 403);
+      }
+      const probe = await probeAgentOnDevice(body.data.deviceName, body.data.kind);
+      return c.json({ ok: true, probe }, 200);
+    } catch (err) {
+      if (err instanceof ApiKeyAuthError) {
+        return c.json({ ok: false, error: err.message }, err.status as ContentfulStatusCode);
+      }
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
   app.post('/api/agent-chat/teammates/connect', async (c) => {
     const denied = rejectForeignOriginHono(c, allowedOrigins, 'connect an AI teammate');
     if (denied) return denied;
-    const body = await parseZodBody(c, connectTeammateSchema, 'send JSON { handle, kind?, room?, label?, deviceName? }');
+    const body = await parseZodBody(c, connectTeammateSchema, 'send JSON { handle, kind?, room?, label?, deviceName?, transport?, role? }');
     if (!body.ok) return body.response;
     try {
       const caller = await resolveCommsCaller(rawReqRef(), c.req.path, c.req.method);
       if (caller.inviteRoom) {
         return c.json({ ok: false, error: 'invited guests cannot connect workspace teammates' }, 403);
+      }
+      let ready = true;
+      let readyDetail: string | null = null;
+      if (body.data.transport === 'ssh') {
+        if (!body.data.deviceName) {
+          ready = false;
+          readyDetail = 'No machine selected for SSH transport.';
+        } else {
+          const probe = await probeAgentOnDevice(body.data.deviceName, body.data.kind);
+          ready = probe.ready;
+          readyDetail = probe.detail;
+        }
+      } else if (body.data.transport === 'webhook') {
+        ready = Boolean(body.data.endpoint?.trim());
+        readyDetail = ready ? `Webhook: ${body.data.endpoint}` : 'Missing webhook endpoint URL';
+      } else if (body.data.transport === 'mcp') {
+        ready = true;
+        readyDetail = 'MCP client connects to POST /api/agent-chat/mcp';
       }
       const res = await connectTeammate({
         handle: body.data.handle,
@@ -233,6 +288,13 @@ export function createAgentCommsApp(
         kind: body.data.kind,
         room: body.data.room,
         deviceName: body.data.deviceName ?? null,
+        role: body.data.role ?? '',
+        transport: body.data.transport,
+        endpoint: body.data.endpoint ?? null,
+        addressingPolicy: body.data.addressingPolicy,
+        autoDispatch: body.data.autoDispatch,
+        ready,
+        readyDetail,
         createdBy: caller.actor,
       });
       return c.json({ ok: true, ...res }, 200);
@@ -314,6 +376,7 @@ export function createAgentCommsApp(
         replyTo: body.data.replyTo,
         files: body.data.files,
       });
+      void dispatchMentionsForMessage(msg, 0);
       return c.json({ ok: true, message: msg }, 200);
     } catch (err) {
       if (err instanceof ApiKeyAuthError) {
@@ -340,6 +403,64 @@ export function createAgentCommsApp(
           'content-security-policy': "sandbox; default-src 'none'",
         },
       });
+    } catch (err) {
+      if (err instanceof ApiKeyAuthError) {
+        return c.json({ ok: false, error: err.message }, err.status as ContentfulStatusCode);
+      }
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.get('/api/agent-chat/runs', async (c) => {
+    try {
+      const sp = new URL(c.req.url).searchParams;
+      const room = sp.get('room') ?? undefined;
+      const caller = await resolveCommsCaller(rawReqRef(), c.req.path, c.req.method, room);
+      const effectiveRoom = caller.inviteRoom ?? room;
+      return c.json({ ok: true, runs: await listAgentRuns(effectiveRoom) }, 200);
+    } catch (err) {
+      if (err instanceof ApiKeyAuthError) {
+        return c.json({ ok: false, error: err.message }, err.status as ContentfulStatusCode);
+      }
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.post('/api/agent-chat/runs/:id/stop', async (c) => {
+    const denied = rejectForeignOriginHono(c, allowedOrigins, 'stop an agent run');
+    if (denied) return denied;
+    try {
+      const caller = await resolveCommsCaller(rawReqRef(), c.req.path, c.req.method);
+      if (caller.inviteRoom) {
+        return c.json({ ok: false, error: 'invited guests cannot stop workspace runs' }, 403);
+      }
+      const stopped = await stopRunById(c.req.param('id'));
+      return c.json({ ok: stopped }, stopped ? 200 : 404);
+    } catch (err) {
+      if (err instanceof ApiKeyAuthError) {
+        return c.json({ ok: false, error: err.message }, err.status as ContentfulStatusCode);
+      }
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.post('/api/agent-chat/mcp', async (c) => {
+    try {
+      const caller = await resolveCommsCaller(rawReqRef(), c.req.path, c.req.method);
+      const rpc = (await c.req.json().catch(() => null)) as {
+        jsonrpc?: string;
+        id?: unknown;
+        method?: string;
+        params?: Record<string, unknown>;
+      } | null;
+      if (!rpc || typeof rpc.method !== 'string') {
+        return c.json(
+          { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid JSON-RPC request' } },
+          400,
+        );
+      }
+      const result = await handleSwitchMcpRequest(rpc, caller);
+      return c.json(result, 200);
     } catch (err) {
       if (err instanceof ApiKeyAuthError) {
         return c.json({ ok: false, error: err.message }, err.status as ContentfulStatusCode);
