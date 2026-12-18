@@ -27,14 +27,27 @@ function sshTargetFor(dev: DeviceRow): SshTarget {
   return { host: dev.tailscaleIp, username: dev.sshUser };
 }
 
+function cleanCliXml(raw: string): string {
+  return raw
+    .replace(/#< CLIXML[\r\n]*<Objs[\s\S]*?<\/Objs>/g, '')
+    .trim();
+}
+
 /** Shared PowerShell snippet to locate monitor/.env or default AGENTS.md + skills paths on a workstation. */
 const PS_RESOLVE_PATHS = `
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $apiCandidates = @(
   (Join-Path $env:USERPROFILE 'Downloads\\jarvis\\apps\\api'),
   (Join-Path $env:USERPROFILE 'Downloads\\automata-private\\monitor\\apps\\api')
 )
-$apiDir = $apiCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+$apiDir = $apiCandidates | Where-Object { (Test-Path -LiteralPath (Join-Path $_ 'node_modules\\.bin\\tsx.cmd')) -and (Test-Path -LiteralPath (Join-Path $_ '.env')) } | Select-Object -First 1
+if (-not $apiDir) {
+  $apiDir = $apiCandidates | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'node_modules\\.bin\\tsx.cmd') } | Select-Object -First 1
+}
+if (-not $apiDir) {
+  $apiDir = $apiCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
 if (-not $apiDir) { $apiDir = $apiCandidates[0] }
 $envFile = Join-Path $apiDir '.env'
 $cfg = @{}
@@ -44,7 +57,7 @@ if (Test-Path -LiteralPath $envFile) {
     if (-not $t -or $t.StartsWith('#') -or -not $t.Contains('=')) { continue }
     $idx = $t.IndexOf('=')
     $k = $t.Substring(0, $idx).Trim()
-    $v = $t.Substring($idx + 1).Trim().Trim('"').Trim("'")
+    $v = $t.Substring(idx + 1).Trim().Trim('"').Trim("'")
     if ($k.StartsWith('SECTION_AGENTS_MD_')) {
       $cfg[$k] = $v
       [Environment]::SetEnvironmentVariable($k, $v, 'Process')
@@ -54,6 +67,11 @@ if (Test-Path -LiteralPath $envFile) {
 $src = if ($cfg['SECTION_AGENTS_MD_SOURCE']) { $cfg['SECTION_AGENTS_MD_SOURCE'] } else { Join-Path $env:USERPROFILE 'AGENTS.md' }
 $skillsRoot = if ($cfg['SECTION_AGENTS_MD_SKILLS_ROOT']) { $cfg['SECTION_AGENTS_MD_SKILLS_ROOT'] } else { Join-Path $env:USERPROFILE '.agents\\skills' }
 $script = if ($cfg['SECTION_AGENTS_MD_SCRIPT']) { $cfg['SECTION_AGENTS_MD_SCRIPT'] } else { Join-Path $env:USERPROFILE 'Downloads\\automata-private\\openai.com\\agent-rules-sync.ps1' }
+$stateFile = if ($cfg['SECTION_AGENTS_MD_STATE']) { $cfg['SECTION_AGENTS_MD_STATE'] } else { 'C:\\tmp\\monitor\\agents-sync-state.json' }
+if (-not $cfg['SECTION_AGENTS_MD_SOURCE']) { [Environment]::SetEnvironmentVariable('SECTION_AGENTS_MD_SOURCE', $src, 'Process') }
+if (-not $cfg['SECTION_AGENTS_MD_SKILLS_ROOT']) { [Environment]::SetEnvironmentVariable('SECTION_AGENTS_MD_SKILLS_ROOT', $skillsRoot, 'Process') }
+if (-not $cfg['SECTION_AGENTS_MD_SCRIPT']) { [Environment]::SetEnvironmentVariable('SECTION_AGENTS_MD_SCRIPT', $script, 'Process') }
+if (-not $cfg['SECTION_AGENTS_MD_STATE']) { [Environment]::SetEnvironmentVariable('SECTION_AGENTS_MD_STATE', $stateFile, 'Process') }
 `;
 
 export async function readRemoteAgentsSync(dev: DeviceRow): Promise<AgentsSyncPayload & { device: string }> {
@@ -76,8 +94,9 @@ $out -join ""
 `;
   const res = await runPowerShell(sshTargetFor(dev), ps, 25_000);
   if (res.code !== 0) {
+    const errText = cleanCliXml(res.stderr) || cleanCliXml(res.stdout) || `exit ${res.code}`;
     throw new AgentsSyncError(
-      `reading AGENTS.md sync on ${dev.name} failed: ${(res.stderr || res.stdout).trim()}`,
+      `reading AGENTS.md sync on ${dev.name} failed: ${errText}`,
       `check SSH and monitor/apps/api/.env on ${dev.name}.`,
     );
   }
