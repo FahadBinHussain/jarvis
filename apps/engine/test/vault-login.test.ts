@@ -480,8 +480,10 @@ test('email pin: a denied or expired request pins nothing', async () => {
   });
   assert.equal(second.status, 201);
   // and an expired one pins nothing either: let it lapse, then ask as C.
-  const t0 = new Date('2026-12-11T15:00:00.000Z');
-  const late = new Date(t0.getTime() + 6 * 60_000);
+  // the creates above went through HTTP on the real clock, so the lapse
+  // must be measured from real now -- a hardcoded date here rots into a
+  // 409 (the "expired" request is still pending) once real time passes it.
+  const late = new Date(Date.now() + 6 * 60_000);
   await store.expirePending(late);
   assert.equal(await store.getPinnedEmail('device-a'), null, 'an expired request must not pin');
   const third = await app.request('/api/vault/login-requests', {

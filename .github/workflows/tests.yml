@@ -1,0 +1,65 @@
+name: tests
+
+# the fast suite on every push: every app's tests and typechecks, one job
+# each so a red run names the suite that broke. nothing here needs a
+# browser, a running app, secrets or operator state -- if a suite ever
+# does, it fails loudly instead of skipping.
+#
+# UBUNTU on purpose: unlike automata-private there is no windows-only code
+# in this repo. the one windows-ism is apps/api shelling out to pwsh for
+# its helper, and ubuntu-latest ships pwsh, so the api tests really run.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # every suite reports, even when a sibling is red.
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            run: pnpm --filter @monitor/api test
+          - name: api typecheck
+            run: pnpm --filter @monitor/api typecheck
+          - name: cloud
+            run: pnpm --filter @monitor/cloud test
+          - name: cloud typecheck
+            run: pnpm --filter @monitor/cloud typecheck
+          - name: engine
+            run: pnpm --filter @monitor/engine test
+          - name: engine typecheck
+            run: pnpm --filter @monitor/engine typecheck
+          - name: web typecheck
+            run: pnpm --filter @monitor/web typecheck
+          - name: contracts typecheck
+            run: pnpm --filter @monitor/contracts typecheck
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm version comes from package.json's packageManager field.
+      - uses: pnpm/action-setup@v4
+
+      # node 24 matches the live deploy (NODE_VERSION in render.yaml).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: install
+        run: pnpm install --frozen-lockfile
+
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.run }}
