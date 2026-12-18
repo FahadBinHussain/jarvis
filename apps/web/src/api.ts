@@ -4812,3 +4812,34 @@ export async function postChatMessageApi(params: {
 }): Promise<{ ok: true; message: ChatMessageRow }> {
   return postJson('/api/agent-chat/messages', params);
 }
+
+export interface ChatTeammateRow {
+  handle: string;
+  label: string;
+  kind: string;
+  room: string;
+  deviceName: string | null;
+  status: 'online' | 'idle' | 'offline';
+  lastSeenAt: string;
+}
+
+export async function fetchChatTeammates(
+  room?: string,
+): Promise<{ ok: true; teammates: ChatTeammateRow[] }> {
+  const q = room ? `?room=${encodeURIComponent(room)}` : '';
+  return getJson(`/api/agent-chat/teammates${q}`) as Promise<{ ok: true; teammates: ChatTeammateRow[] }>;
+}
+
+export async function connectChatTeammateApi(params: {
+  handle: string;
+  label?: string;
+  kind?: string;
+  room: string;
+  deviceName?: string | null;
+}): Promise<{ ok: true; teammate: ChatTeammateRow; inviteToken: string }> {
+  return postJson('/api/agent-chat/teammates/connect', params);
+}
+
+export async function disconnectChatTeammateApi(handle: string): Promise<{ ok: true }> {
+  return postJson(`/api/agent-chat/teammates/${encodeURIComponent(handle)}/disconnect`, {});
+}

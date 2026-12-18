@@ -3,14 +3,18 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { IncomingMessage } from 'node:http';
 import { z } from 'zod';
 import {
+  connectTeammate,
   createAnnouncement,
   createChatRoom,
   createRoomInvite,
   deleteAnnouncement,
+  disconnectTeammate,
   getAnnouncementsPayload,
   getChatAttachment,
   listChatMessages,
   listChatRooms,
+  listMentionInbox,
+  listTeammates,
   postChatMessage,
   toggleAnnouncement,
   verifyRoomInvite,
@@ -32,6 +36,14 @@ const toggleAnnouncementSchema = z.object({
 const createRoomSchema = z.object({
   slug: z.string().trim().min(1),
   topic: z.string().optional(),
+});
+
+const connectTeammateSchema = z.object({
+  handle: z.string().trim().min(1),
+  label: z.string().trim().optional(),
+  kind: z.string().trim().default('agent'),
+  room: z.string().trim().default('general'),
+  deviceName: z.string().nullable().optional(),
 });
 
 const postMessageSchema = z.object({
@@ -182,6 +194,81 @@ export function createAgentCommsApp(
       }
       const invite = await createRoomInvite(c.req.param('slug'), caller.actor);
       return c.json({ ok: true, ...invite }, 200);
+    } catch (err) {
+      if (err instanceof ApiKeyAuthError) {
+        return c.json({ ok: false, error: err.message }, err.status as ContentfulStatusCode);
+      }
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.get('/api/agent-chat/teammates', async (c) => {
+    try {
+      const sp = new URL(c.req.url).searchParams;
+      const room = sp.get('room') ?? undefined;
+      const caller = await resolveCommsCaller(rawReqRef(), c.req.path, c.req.method, room);
+      const teammates = await listTeammates(caller.inviteRoom ?? room);
+      return c.json({ ok: true, teammates }, 200);
+    } catch (err) {
+      if (err instanceof ApiKeyAuthError) {
+        return c.json({ ok: false, error: err.message }, err.status as ContentfulStatusCode);
+      }
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.post('/api/agent-chat/teammates/connect', async (c) => {
+    const denied = rejectForeignOriginHono(c, allowedOrigins, 'connect an AI teammate');
+    if (denied) return denied;
+    const body = await parseZodBody(c, connectTeammateSchema, 'send JSON { handle, kind?, room?, label?, deviceName? }');
+    if (!body.ok) return body.response;
+    try {
+      const caller = await resolveCommsCaller(rawReqRef(), c.req.path, c.req.method);
+      if (caller.inviteRoom) {
+        return c.json({ ok: false, error: 'invited guests cannot connect workspace teammates' }, 403);
+      }
+      const res = await connectTeammate({
+        handle: body.data.handle,
+        label: body.data.label || body.data.handle,
+        kind: body.data.kind,
+        room: body.data.room,
+        deviceName: body.data.deviceName ?? null,
+        createdBy: caller.actor,
+      });
+      return c.json({ ok: true, ...res }, 200);
+    } catch (err) {
+      if (err instanceof ApiKeyAuthError) {
+        return c.json({ ok: false, error: err.message }, err.status as ContentfulStatusCode);
+      }
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.post('/api/agent-chat/teammates/:handle/disconnect', async (c) => {
+    const denied = rejectForeignOriginHono(c, allowedOrigins, 'disconnect an AI teammate');
+    if (denied) return denied;
+    try {
+      const caller = await resolveCommsCaller(rawReqRef(), c.req.path, c.req.method);
+      if (caller.inviteRoom) {
+        return c.json({ ok: false, error: 'invited guests cannot disconnect teammates' }, 403);
+      }
+      return c.json(await disconnectTeammate(c.req.param('handle')), 200);
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.get('/api/agent-chat/inbox', async (c) => {
+    try {
+      const sp = new URL(c.req.url).searchParams;
+      const handle = sp.get('handle') ?? '';
+      if (!handle.trim()) {
+        return c.json({ ok: false, error: 'missing ?handle=<agent>' }, 400);
+      }
+      const caller = await resolveCommsCaller(rawReqRef(), c.req.path, c.req.method);
+      const msgs = await listMentionInbox(handle);
+      const filtered = caller.inviteRoom ? msgs.filter((m) => m.room === caller.inviteRoom) : msgs;
+      return c.json({ ok: true, handle, messages: filtered }, 200);
     } catch (err) {
       if (err instanceof ApiKeyAuthError) {
         return c.json({ ok: false, error: err.message }, err.status as ContentfulStatusCode);

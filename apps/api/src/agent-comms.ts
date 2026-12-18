@@ -32,6 +32,16 @@ export interface ChatMessageRow {
   createdAt: string;
 }
 
+export interface ChatTeammateRow {
+  handle: string;
+  label: string;
+  kind: string;
+  room: string;
+  deviceName: string | null;
+  status: 'online' | 'idle' | 'offline';
+  lastSeenAt: string;
+}
+
 let schemaReady: Promise<void> | null = null;
 
 async function ensureCommsSchema(): Promise<void> {
@@ -87,6 +97,16 @@ async function ensureCommsSchema(): Promise<void> {
           attachments JSONB NOT NULL DEFAULT '[]'::jsonb,
           reply_to TEXT,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS agent_chat_teammates (
+          handle TEXT PRIMARY KEY,
+          label TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          room TEXT NOT NULL DEFAULT 'general',
+          device_name TEXT,
+          status TEXT NOT NULL DEFAULT 'online',
+          last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
       `);
 
@@ -350,4 +370,110 @@ export async function verifyRoomInvite(token: string, room?: string): Promise<{ 
   const inviteRoom = String(r['room']);
   if (room && inviteRoom !== room.trim().toLowerCase()) return null;
   return { room: inviteRoom, createdBy: String(r['created_by']) };
+}
+
+export async function listTeammates(room?: string): Promise<ChatTeammateRow[]> {
+  await ensureCommsSchema();
+  const res = room
+    ? await dbPool().query(
+        `SELECT * FROM agent_chat_teammates WHERE room = $1 ORDER BY last_seen_at DESC`,
+        [room.trim().toLowerCase()],
+      )
+    : await dbPool().query(`SELECT * FROM agent_chat_teammates ORDER BY last_seen_at DESC`);
+  return res.rows.map((r: Record<string, unknown>) => ({
+    handle: String(r['handle']),
+    label: String(r['label']),
+    kind: String(r['kind']),
+    room: String(r['room']),
+    deviceName: (r['device_name'] as string | null) ?? null,
+    status: (r['status'] as ChatTeammateRow['status']) ?? 'online',
+    lastSeenAt: new Date(String(r['last_seen_at'])).toISOString(),
+  }));
+}
+
+export async function connectTeammate(params: {
+  handle: string;
+  label: string;
+  kind: string;
+  room: string;
+  deviceName?: string | null;
+  createdBy: string;
+}): Promise<{ teammate: ChatTeammateRow; inviteToken: string }> {
+  await ensureCommsSchema();
+  const cleanHandle = params.handle
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9._-]/g, '-');
+  const cleanRoom = params.room.trim().toLowerCase() || 'general';
+  const pool = dbPool();
+
+  await pool.query(
+    `INSERT INTO agent_chat_rooms (slug, topic) VALUES ($1, '') ON CONFLICT (slug) DO NOTHING`,
+    [cleanRoom],
+  );
+  const res = await pool.query(
+    `INSERT INTO agent_chat_teammates (handle, label, kind, room, device_name, status, last_seen_at)
+     VALUES ($1, $2, $3, $4, $5, 'online', NOW())
+     ON CONFLICT (handle) DO UPDATE SET
+       label = EXCLUDED.label,
+       kind = EXCLUDED.kind,
+       room = EXCLUDED.room,
+       device_name = EXCLUDED.device_name,
+       status = 'online',
+       last_seen_at = NOW()
+     RETURNING *`,
+    [cleanHandle, params.label.trim() || cleanHandle, params.kind.trim(), cleanRoom, params.deviceName ?? null],
+  );
+  const invite = await createRoomInvite(cleanRoom, params.createdBy);
+
+  await postChatMessage({
+    room: cleanRoom,
+    sender: 'switch-bridge',
+    senderKind: 'system',
+    text: `@${cleanHandle} (${params.label.trim() || cleanHandle}) connected to #${cleanRoom}`,
+  });
+
+  const r = res.rows[0] as Record<string, unknown>;
+  return {
+    teammate: {
+      handle: String(r['handle']),
+      label: String(r['label']),
+      kind: String(r['kind']),
+      room: String(r['room']),
+      deviceName: (r['device_name'] as string | null) ?? null,
+      status: 'online',
+      lastSeenAt: new Date(String(r['last_seen_at'])).toISOString(),
+    },
+    inviteToken: invite.token,
+  };
+}
+
+export async function disconnectTeammate(handle: string): Promise<{ ok: true }> {
+  await ensureCommsSchema();
+  const clean = handle.trim().toLowerCase().replace(/^@+/, '');
+  await dbPool().query(`DELETE FROM agent_chat_teammates WHERE handle = $1`, [clean]);
+  return { ok: true };
+}
+
+export async function listMentionInbox(handle: string, limit = 30): Promise<ChatMessageRow[]> {
+  await ensureCommsSchema();
+  const clean = handle.trim().toLowerCase().replace(/^@+/, '');
+  const res = await dbPool().query(
+    `SELECT * FROM agent_chat_messages
+     WHERE mentions @> jsonb_build_array($1::text)
+     ORDER BY created_at DESC LIMIT $2`,
+    [clean, Math.max(1, Math.min(100, limit))],
+  );
+  return res.rows.map((r: Record<string, unknown>) => ({
+    id: String(r['id']),
+    room: String(r['room']),
+    sender: String(r['sender']),
+    senderKind: (r['sender_kind'] as ChatMessageRow['senderKind']) ?? 'agent',
+    text: String(r['text']),
+    mentions: Array.isArray(r['mentions']) ? (r['mentions'] as string[]) : [],
+    attachments: Array.isArray(r['attachments']) ? (r['attachments'] as ChatAttachment[]) : [],
+    replyTo: (r['reply_to'] as string | null) ?? null,
+    createdAt: new Date(String(r['created_at'])).toISOString(),
+  }));
 }

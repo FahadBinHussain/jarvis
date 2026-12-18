@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
+  connectChatTeammateApi,
   createAnnouncementApi,
   createChatRoomApi,
   createRoomInviteApi,
   deleteAnnouncementApi,
+  disconnectChatTeammateApi,
   fetchAnnouncements,
   fetchChatMessages,
   fetchChatRooms,
+  fetchChatTeammates,
   postChatMessageApi,
   RequestError,
   toggleAnnouncementApi,
   type AnnouncementsPayload,
   type ChatMessageRow,
+  type ChatTeammateRow,
 } from '../api';
 import Notice from './Notice';
 
@@ -133,18 +137,27 @@ export function AgentChatSubtab(): ReactNode {
   const [rooms, setRooms] = useState<Array<{ slug: string; topic: string }>>([]);
   const [room, setRoom] = useState('general');
   const [messages, setMessages] = useState<ChatMessageRow[]>([]);
+  const [teammates, setTeammates] = useState<ChatTeammateRow[]>([]);
   const [text, setText] = useState('');
   const [files, setFiles] = useState<Array<{ name: string; mimeType: string; dataB64: string }>>([]);
   const [newRoom, setNewRoom] = useState('');
   const [inviteInfo, setInviteInfo] = useState<string | null>(null);
+  const [showConnect, setShowConnect] = useState(false);
+  const [customHandle, setCustomHandle] = useState('');
+  const [connectedCmd, setConnectedCmd] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<RequestError | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
-      const [rRes, mRes] = await Promise.all([fetchChatRooms(), fetchChatMessages(room)]);
+      const [rRes, mRes, tRes] = await Promise.all([
+        fetchChatRooms(),
+        fetchChatMessages(room),
+        fetchChatTeammates(room).catch(() => ({ teammates: [] as ChatTeammateRow[] })),
+      ]);
       setRooms(rRes.rooms);
       setMessages(mRes.messages);
+      setTeammates(tRes.teammates ?? []);
       setErr(null);
     } catch (e) {
       setErr(e as RequestError);
@@ -210,6 +223,21 @@ export function AgentChatSubtab(): ReactNode {
       const snippet = `Room #${res.room} | URL: ${window.location.origin}/api/agent-chat/messages?room=${encodeURIComponent(res.room)} | Bearer: ${res.token}`;
       await navigator.clipboard.writeText(snippet).catch(() => undefined);
       setInviteInfo(`Copied scoped invite for #${res.room} (Bearer ${res.token})`);
+    } catch (e2) {
+      setErr(e2 as RequestError);
+    }
+  };
+
+  const onQuickConnect = async (preset: { handle: string; label: string; kind: string; deviceName?: string }) => {
+    try {
+      const res = await connectChatTeammateApi({ ...preset, room });
+      const cmd = `curl -H "Authorization: Bearer ${res.inviteToken}" "${window.location.origin}/api/agent-chat/inbox?handle=${res.teammate.handle}"`;
+      await navigator.clipboard.writeText(cmd).catch(() => undefined);
+      setConnectedCmd(
+        `Connected @${res.teammate.handle} to #${room} · inbox poll cmd copied (Bearer ${res.inviteToken})`,
+      );
+      setShowConnect(false);
+      await loadAll();
     } catch (e2) {
       setErr(e2 as RequestError);
     }
@@ -290,15 +318,100 @@ export function AgentChatSubtab(): ReactNode {
               {activeRoomObj?.topic && <p className="text-[11px] opacity-65 m-0 mt-0.5">{activeRoomObj.topic}</p>}
               {inviteInfo && <p className="font-mono text-[11px] text-emerald-400 m-0 mt-1">{inviteInfo}</p>}
             </div>
-            <button
-              type="button"
-              className="sync-btn text-xs"
-              onClick={() => void onShareInvite()}
-              title="Generate a scoped room-only invite token for friends & external agents"
-            >
-              share invite
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                className="sync-btn text-xs"
+                onClick={() => setShowConnect((v) => !v)}
+              >
+                {showConnect ? 'close connect' : '+ connect agent'}
+              </button>
+              <button
+                type="button"
+                className="sync-btn text-xs"
+                onClick={() => void onShareInvite()}
+                title="Generate a scoped room-only invite token for friends & external agents"
+              >
+                share invite
+              </button>
+            </div>
           </div>
+
+          {/* 1-Click Connect Teammate Drawer (Switch-style) */}
+          {showConnect && (
+            <div className="px-4 py-3 border-b border-zinc-800/30 dark:border-zinc-800 bg-zinc-950/10 dark:bg-zinc-950/80 flex flex-col gap-2">
+              <div className="font-mono text-[11px] font-semibold opacity-80">
+                1-click connect AI teammate to #{room} (creates roster entry + scoped inbox token)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { handle: 'muse', label: 'Muse VM', kind: 'muse', deviceName: 'muse' },
+                  { handle: 'codex', label: 'Codex CLI', kind: 'codex', deviceName: 'laptop-main' },
+                  { handle: 'antigravity', label: 'Antigravity', kind: 'gemini', deviceName: 'laptop-main' },
+                  { handle: 'claude', label: 'Claude Code', kind: 'claude' },
+                  { handle: 'cursor', label: 'Cursor', kind: 'cursor' },
+                ].map((p) => (
+                  <button
+                    key={p.handle}
+                    type="button"
+                    className="sync-btn text-xs"
+                    onClick={() => void onQuickConnect(p)}
+                  >
+                    + connect {p.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="text"
+                  value={customHandle}
+                  onChange={(e) => setCustomHandle(e.target.value)}
+                  placeholder="custom handle (e.g. friend-bot)"
+                  className="sync-input sync-input-sm text-xs"
+                />
+                <button
+                  type="button"
+                  className="sync-btn text-xs"
+                  disabled={!customHandle.trim()}
+                  onClick={() => {
+                    const h = customHandle.trim();
+                    setCustomHandle('');
+                    void onQuickConnect({ handle: h, label: h, kind: 'external' });
+                  }}
+                >
+                  connect custom
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Connected Teammates Roster Bar */}
+          {(teammates.length > 0 || connectedCmd) && (
+            <div className="px-4 py-2 border-b border-zinc-800/30 dark:border-zinc-800 flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+              <span className="opacity-60 mr-1">teammates:</span>
+              {teammates.map((t) => (
+                <span key={t.handle} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-zinc-700/60 bg-zinc-900/40">
+                  <button
+                    type="button"
+                    className="hover:underline"
+                    onClick={() => setText((prev) => (prev ? `${prev} @${t.handle} ` : `@${t.handle} `))}
+                    title={`Click to mention @${t.handle} (${t.kind})`}
+                  >
+                    @{t.handle}
+                  </button>
+                  <button
+                    type="button"
+                    className="opacity-50 hover:opacity-100 ml-0.5"
+                    onClick={() => void disconnectChatTeammateApi(t.handle).then(() => loadAll())}
+                    title={`Disconnect @${t.handle}`}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              {connectedCmd && <span className="text-emerald-400 ml-auto">{connectedCmd}</span>}
+            </div>
+          )}
 
           <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-2.5">
             {messages.length === 0 ? (
