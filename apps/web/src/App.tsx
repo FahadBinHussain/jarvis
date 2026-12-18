@@ -568,22 +568,13 @@ export default function App(): ReactNode {
                 <div className="pane" key={section.id} hidden={section.id !== activeId}>
                   {!section.health?.up &&
                     section.id !== 'patches' &&
+                    section.id !== 'agents-md' &&
                     !(section.children && section.children.length > 0) && (
                     <Notice
                       kind="bad"
                       title={`${section.label} is down`}
                       body={section.health?.detail ?? 'health check failed'}
-                      action={
-                        section.id === 'agents-md'
-                          ? { label: retryingSync ? 'retrying…' : 'retry the sync', onClick: () => void onRetryAgentsSync() }
-                          : undefined
-                      }
                     />
-                  )}
-                  {syncNote && section.id === 'agents-md' && (
-                    <p className={cx('sync-note', syncNoteBad && 'is-bad')} role="status">
-                      {syncNote}
-                    </p>
                   )}
                   {section.children && section.children.length > 0 ? (
                     <CompositeSection section={section} active={section.id === activeId} />
@@ -604,7 +595,29 @@ export default function App(): ReactNode {
                   ) : section.id === 'devices' ? (
                     <DevicesSection active={section.id === activeId} />
                   ) : section.id === 'agents-md' ? (
-                    <AgentsSyncSection active={section.id === activeId} />
+                    <AgentsSyncSection
+                      active={section.id === activeId}
+                      banner={
+                        <>
+                          {!section.health?.up && (
+                            <Notice
+                              kind="bad"
+                              title={`${section.label} is down`}
+                              body={section.health?.detail ?? 'health check failed'}
+                              action={{
+                                label: retryingSync ? 'retrying…' : 'retry the sync',
+                                onClick: () => void onRetryAgentsSync(),
+                              }}
+                            />
+                          )}
+                          {syncNote && (
+                            <p className={cx('sync-note', syncNoteBad && 'is-bad')} role="status">
+                              {syncNote}
+                            </p>
+                          )}
+                        </>
+                      }
+                    />
                   ) : section.id === 'mnemora' ? (
                     <MnemoraSection active={section.id === activeId} />
                   ) : (

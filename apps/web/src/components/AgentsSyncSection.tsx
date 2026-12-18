@@ -168,7 +168,13 @@ const APP_GROUPS: readonly AppGroupConfig[] = [
   },
 ];
 
-export default function AgentsSyncSection({ active }: { active: boolean }): ReactNode {
+export default function AgentsSyncSection({
+  active,
+  banner,
+}: {
+  active: boolean;
+  banner?: ReactNode;
+}): ReactNode {
   const [subtab, setSubtab] = useState<'agent' | 'skill'>('agent');
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [busy, setBusy] = useState(false);
@@ -310,6 +316,7 @@ export default function AgentsSyncSection({ active }: { active: boolean }): Reac
     return (
       <div className="sync-wrap">
         <AgentsSubtabs subtab={subtab} onSelect={setSubtab} />
+        {banner}
         <SkillsSubtab />
       </div>
     );
@@ -319,6 +326,7 @@ export default function AgentsSyncSection({ active }: { active: boolean }): Reac
     return (
       <div className="sync-wrap">
         <AgentsSubtabs subtab={subtab} onSelect={setSubtab} />
+        {banner}
         <p className="dim sync-note">checking every copy of your rules and skills…</p>
       </div>
     );
@@ -327,6 +335,7 @@ export default function AgentsSyncSection({ active }: { active: boolean }): Reac
     return (
       <div className="sync-wrap">
         <AgentsSubtabs subtab={subtab} onSelect={setSubtab} />
+        {banner}
         <Notice kind="bad" title={state.message} body={state.hint} />
         <button type="button" className="retry" onClick={() => void load()}>
           try again
@@ -342,6 +351,7 @@ export default function AgentsSyncSection({ active }: { active: boolean }): Reac
   return (
     <div className="sync-wrap">
       <AgentsSubtabs subtab={subtab} onSelect={setSubtab} />
+      {banner}
       <div className="sync-head">
         <span
           className={cx('sync-chip', summary.attention > 0 ? 'is-gone' : 'is-live')}
