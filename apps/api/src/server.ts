@@ -38,6 +38,7 @@ import { createAgentsSyncApp } from './agents-sync-routes.js';
 import { createCoreApp } from './core-routes.js';
 import { createNodeListener } from './hono-bridge.js';
 import { createPoolApp } from './pool-routes.js';
+import { createVaultLeaseApp } from './vault-lease-routes.js';
 import { startDeploymentsKeeper } from './deployments.js';
 
 process.on('unhandledRejection', (reason) => {
@@ -406,6 +407,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   // for the shell. the mount is origin-gated + POST-only on its approval
   // routes; the session email rides along as approvedBy.
   if (await mountVaultApprovalRoutes(req, res, { sessionEmail, requirePost, rejectForeignOrigin })) return;
+
+  if (path === '/api/vault/leases' || path.startsWith('/api/vault/leases/') || path.startsWith('/api/vault/broker/')) {
+    const vaultLeaseListener = createNodeListener(createVaultLeaseApp(config.allowedOrigins, () => req));
+    await vaultLeaseListener(req, res);
+    return;
+  }
 
   // ---- api ---------------------------------------------------------------
   if (

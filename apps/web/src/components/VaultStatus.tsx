@@ -30,6 +30,7 @@ import {
 import { cx } from '../cx';
 import { useLiveSync } from '../hooks/useLiveSync';
 import Notice from './Notice';
+import VaultLeasesPanel from './VaultLeasesPanel';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 import {
   clearSavedMasterPassword,
@@ -1085,6 +1086,7 @@ export default function VaultStatus({ active }: { active: boolean }): ReactNode 
             </button>
           </>
         )}
+        <VaultLeasesPanel active={active} />
         <DeviceVaultStatuses active={active} />
         <UnlockApprovals active={active} />
         <LoginApprovals active={active} />
@@ -1153,6 +1155,8 @@ export default function VaultStatus({ active }: { active: boolean }): ReactNode 
           <strong>{request.title}</strong> — {request.body}
         </div>
       )}
+
+      <VaultLeasesPanel active={active} />
 
       <dl className="vault-facts">
         <div>

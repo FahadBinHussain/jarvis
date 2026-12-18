@@ -4640,3 +4640,84 @@ export async function revokeApiKey(keyId: string): Promise<{ ok: boolean; keyId:
     {},
   );
 }
+
+export type VaultAccessMode = 'read' | 'read_write';
+
+export interface VaultWindowState {
+  active: boolean;
+  mode: VaultAccessMode;
+  autoApprove: boolean;
+  targetDeviceId: string | null;
+  targetDeviceName: string | null;
+  allowedPatterns: string[];
+  openedBy: string | null;
+  openedAt: string | null;
+  expiresAt: string | null;
+}
+
+export interface VaultLeaseRow {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  agentLabel: string;
+  mode: VaultAccessMode;
+  status: 'pending' | 'active' | 'revoked' | 'expired';
+  allowedPatterns: string[];
+  requestedAt: string;
+  approvedAt: string | null;
+  approvedBy: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  autoApproved: boolean;
+}
+
+export interface VaultAuditRow {
+  id: string;
+  at: string;
+  actor: string;
+  deviceName: string;
+  action: string;
+  mode: string | null;
+  itemRef: string | null;
+  outcome: 'ok' | 'denied' | 'error';
+  detail: string;
+}
+
+export interface VaultLeasesSnapshot {
+  ok: true;
+  window: VaultWindowState;
+  leases: VaultLeaseRow[];
+  audit: VaultAuditRow[];
+  checkedAt: string;
+}
+
+export async function fetchVaultLeases(): Promise<VaultLeasesSnapshot> {
+  return getJson('/api/vault/leases') as Promise<VaultLeasesSnapshot>;
+}
+
+export async function openVaultLeaseWindow(params: {
+  mode: VaultAccessMode;
+  ttlMinutes: number;
+  autoApprove: boolean;
+  targetDeviceId?: string | null;
+  targetDeviceName?: string | null;
+  allowedPatterns?: string;
+}): Promise<{ ok: true; window: VaultWindowState }> {
+  return postJson('/api/vault/leases/window', params);
+}
+
+export async function lockVaultLeaseWindow(): Promise<{ ok: true; revokedLeases: number }> {
+  return postJson('/api/vault/leases/lock', {});
+}
+
+export async function approveVaultLeaseRow(
+  leaseId: string,
+  mode: VaultAccessMode,
+  ttlMinutes: number,
+): Promise<{ ok: true; lease: VaultLeaseRow }> {
+  return postJson(`/api/vault/leases/${encodeURIComponent(leaseId)}/approve`, { mode, ttlMinutes });
+}
+
+export async function revokeVaultLeaseRow(leaseId: string): Promise<{ ok: true }> {
+  return postJson(`/api/vault/leases/${encodeURIComponent(leaseId)}/revoke`, {});
+}

@@ -472,6 +472,9 @@ export function isDeviceVaultRoute(method: string, pathname: string): boolean {
   if (method === 'GET' && /^\/api\/vault\/unlock-requests\/[^/]+\/ciphertext$/.test(pathname)) return true;
   if (method === 'POST' && pathname === '/api/vault/login-requests') return true;
   if (method === 'GET' && /^\/api\/vault\/login-requests\/[^/]+\/ciphertext$/.test(pathname)) return true;
+  if (method === 'POST' && pathname === '/api/vault/leases/request') return true;
+  if (method === 'POST' && pathname === '/api/vault/broker/read') return true;
+  if (method === 'POST' && pathname === '/api/vault/broker/write') return true;
   return false;
 }
 
