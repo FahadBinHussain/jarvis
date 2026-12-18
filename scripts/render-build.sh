@@ -31,8 +31,12 @@ NODE_ENV=development pnpm install --frozen-lockfile
 echo '[render-build] building engine'
 pnpm --filter @monitor/engine build
 
-echo '[render-build] building api (runs mnemora-sync.mjs)'
-pnpm --filter @monitor/api build
+echo '[render-build] building api (runs mnemora-sync.mjs when ../stories exists)'
+if [ -d "$MONITOR_DIR/../stories" ]; then
+  pnpm --filter @monitor/api build
+else
+  echo '[render-build] skipping mnemora-sync (no ../stories directory in standalone jarvis repo)'
+fi
 pnpm --filter @monitor/api typecheck
 
 echo '[render-build] building web'
