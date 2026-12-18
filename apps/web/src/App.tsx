@@ -464,18 +464,36 @@ export default function App(): ReactNode {
     );
   }
 
+  const activeSectionObj = sections.find((s) => s.id === activeId);
+
   return (
-    <div className="shell">
-      <header className="topbar">
-        <div className="topbar-main">
+    <div className="shell shell-sidebar-layout">
+      <aside className="sidebar">
+        <div className="sidebar-head">
           <span className="brand">
             <BrandIcon />
           </span>
-          <span className="brand-name">wopr</span>
-          <span className="origin" title="api origin this shell is talking to">
-            {SAME_ORIGIN ? 'same-origin' : API_BASE}
-          </span>
+          <div className="sidebar-brand-text">
+            <span className="brand-name">wopr</span>
+            <span className="origin" title="api origin this shell is talking to">
+              {SAME_ORIGIN ? 'same-origin' : API_BASE}
+            </span>
+          </div>
           <span className="grow" />
+          <span
+            className={cx('live-pill', liveConnected && 'is-live', refreshing && 'is-syncing')}
+            title="real-time stream active (SSE + auto-sync)"
+          >
+            <span className="live-dot" />
+            {liveConnected ? 'live' : 'sync'}
+          </span>
+        </div>
+
+        {load.phase === 'ready' && activeId && (
+          <SectionNav sections={sections} activeId={activeId} onSelect={setActiveId} onReorder={handleReorderTabs} />
+        )}
+
+        <div className="sidebar-foot">
           <span
             className={cx('tally', down.length > 0 && 'is-down', cachedAt !== undefined && 'is-stale')}
             title={
@@ -486,40 +504,52 @@ export default function App(): ReactNode {
           >
             {sections.length > 0 ? `${upCount}/${sections.length} up` : '--/-- up'}
           </span>
-          <span
-            className={cx('live-pill', liveConnected && 'is-live', refreshing && 'is-syncing')}
-            title="real-time stream active (SSE + auto-sync)"
-          >
-            <span className="live-dot" />
-            {liveConnected ? 'live' : 'sync'}
+          <span className="dim" style={{ fontSize: '11px' }}>
+            poll {POLL_MS / 1000}s
           </span>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setPaletteOpen(true)}
-            title="jump to a section (ctrl+k)"
-          >
-            <SearchIcon />
-            <span className="sr-only">jump to a section</span>
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={toggleTheme}
-            title={`theme: ${themeLabel} — click for ${themeNext} mode`}
-          >
-            <ThemeIcon theme={resolvedTheme} />
-            <span className="sr-only">toggle theme</span>
-          </button>
-          {session && <UserMenu session={session} onSignOut={onSignOut} />}
         </div>
-        {/* the sections get their own band under the brand row: every chip
-            visible in two rows, no overflow menu. the band costs vertical
-            space, which the user chose over a hidden "»" menu. */}
-        {load.phase === 'ready' && activeId && (
-          <SectionNav sections={sections} activeId={activeId} onSelect={setActiveId} onReorder={handleReorderTabs} />
-        )}
-      </header>
+      </aside>
+
+      <div className="main-col">
+        <header className="topbar">
+          <div className="topbar-main">
+            {activeSectionObj && (
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-semibold text-sm tracking-tight capitalize truncate">
+                  {activeSectionObj.label}
+                </span>
+                <span
+                  className={cx(
+                    'vault-badge',
+                    activeSectionObj.health?.up ? 'is-unlocked' : 'is-locked',
+                  )}
+                >
+                  {activeSectionObj.health?.up ? 'up' : 'down'}
+                </span>
+              </div>
+            )}
+            <span className="grow" />
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setPaletteOpen(true)}
+              title="jump to a section (ctrl+k)"
+            >
+              <SearchIcon />
+              <span className="sr-only">jump to a section</span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={toggleTheme}
+              title={`theme: ${themeLabel} — click for ${themeNext} mode`}
+            >
+              <ThemeIcon theme={resolvedTheme} />
+              <span className="sr-only">toggle theme</span>
+            </button>
+            {session && <UserMenu session={session} onSignOut={onSignOut} />}
+          </div>
+        </header>
 
       {paletteOpen && load.phase === 'ready' && (
         <SectionPalette
@@ -649,6 +679,7 @@ export default function App(): ReactNode {
           </footer>
         </>
       )}
+      </div>
     </div>
   );
 }

@@ -215,119 +215,176 @@ export function AgentChatSubtab(): ReactNode {
     }
   };
 
+  const activeRoomObj = rooms.find((r) => r.slug === room);
+
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       {err && <Notice kind="bad" title={err.message} body={err.hint} />}
 
-      <div className="flex flex-wrap items-center gap-2">
-        {(rooms.length > 0 ? rooms : [{ slug: 'general', topic: '' }]).map((r) => (
-          <button
-            key={r.slug}
-            type="button"
-            className={`sync-subtab ${room === r.slug ? 'is-active' : ''}`}
-            onClick={() => setRoom(r.slug)}
-            title={r.topic || r.slug}
-          >
-            #{r.slug}
-          </button>
-        ))}
-        <div className="flex items-center gap-1 ml-auto">
-          <input
-            type="text"
-            value={newRoom}
-            onChange={(e) => setNewRoom(e.target.value)}
-            placeholder="+ room"
-            className="sync-input sync-input-sm w-28"
-          />
-          <button type="button" className="sync-btn" onClick={() => void onAddRoom()}>
-            create
-          </button>
-          <button
-            type="button"
-            className="sync-btn"
-            onClick={() => void onShareInvite()}
-            title="Generate a scoped room-only invite token for friends & external agents"
-          >
-            share invite
-          </button>
-        </div>
-      </div>
+      <div className="flex h-[calc(100vh-12rem)] min-h-[460px] rounded-xl border border-zinc-800/40 dark:border-zinc-800 overflow-hidden bg-zinc-950/5 dark:bg-zinc-900/40">
+        {/* Vertical Rooms Sidebar */}
+        <aside className="w-56 shrink-0 border-r border-zinc-800/30 dark:border-zinc-800 flex flex-col bg-zinc-950/5 dark:bg-zinc-950/60">
+          <div className="p-2.5 border-b border-zinc-800/30 dark:border-zinc-800 flex items-center justify-between gap-1">
+            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider opacity-70">Rooms</span>
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                value={newRoom}
+                onChange={(e) => setNewRoom(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void onAddRoom();
+                  }
+                }}
+                placeholder="+ room"
+                className="sync-input sync-input-sm w-20 text-[11px]"
+              />
+              <button type="button" className="sync-btn text-[11px] px-2 py-0.5" onClick={() => void onAddRoom()}>
+                +
+              </button>
+            </div>
+          </div>
 
-      {inviteInfo && <p className="font-mono text-xs m-0 opacity-85">{inviteInfo}</p>}
+          <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-1">
+            {(rooms.length > 0 ? rooms : [{ slug: 'general', topic: '' }]).map((r) => {
+              const isSelected = room === r.slug;
+              return (
+                <button
+                  key={r.slug}
+                  type="button"
+                  onClick={() => setRoom(r.slug)}
+                  title={r.topic || r.slug}
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left font-mono text-xs transition ${
+                    isSelected
+                      ? 'bg-indigo-600/15 text-indigo-400 border border-indigo-500/30 font-semibold'
+                      : 'opacity-80 hover:opacity-100 hover:bg-zinc-500/10 border border-transparent'
+                  }`}
+                >
+                  <span className="truncate"># {r.slug}</span>
+                </button>
+              );
+            })}
+          </div>
 
-      <div className="vault-card flex flex-col gap-2 max-h-96 overflow-auto">
-        {messages.length === 0 ? (
-          <p className="font-mono text-xs opacity-65 m-0">
-            no messages in #{room} yet — agents can POST /api/agent-chat/messages with text & files.
-          </p>
-        ) : (
-          messages.map((m) => (
-            <div key={m.id} className="flex flex-col gap-1 pb-2 border-b border-white/5 font-mono text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={`vault-badge ${m.senderKind === 'human' ? 'is-unlocked' : 'is-locked'}`}>
-                  {m.senderKind}
-                </span>
-                <span className="font-semibold">{m.sender}</span>
-                <span className="opacity-55">{new Date(m.createdAt).toLocaleTimeString()}</span>
+          <div className="p-2 border-t border-zinc-800/30 dark:border-zinc-800">
+            <button
+              type="button"
+              className="sync-btn w-full text-center text-[11px]"
+              onClick={() => void onShareInvite()}
+              title="Generate a scoped room-only invite token for friends & external agents"
+            >
+              share room invite
+            </button>
+          </div>
+        </aside>
+
+        {/* Side-by-Side Chat Stage */}
+        <div className="flex-1 flex flex-col min-w-0">
+          <div className="px-4 py-2.5 border-b border-zinc-800/30 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2 font-mono text-sm font-semibold">
+                <span>#{room}</span>
+                <span className="vault-badge is-unlocked text-[10px]">{messages.length} msgs</span>
               </div>
-              {m.text && <p className="whitespace-pre-wrap m-0 opacity-95">{m.text}</p>}
-              {m.attachments.length > 0 && (
-                <div className="flex flex-wrap gap-2 mt-1">
-                  {m.attachments.map((att) =>
-                    att.mimeType.startsWith('image/') ? (
-                      <a key={att.id} href={att.url} target="_blank" rel="noreferrer">
-                        <img
-                          src={att.url}
-                          alt={att.name}
-                          className="max-h-40 rounded border border-white/15"
-                        />
-                      </a>
-                    ) : (
-                      <a
-                        key={att.id}
-                        href={att.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="sync-btn no-underline"
-                      >
-                        {att.name} ({Math.ceil(att.sizeBytes / 1024)} kb)
-                      </a>
-                    ),
+              {activeRoomObj?.topic && <p className="text-[11px] opacity-65 m-0 mt-0.5">{activeRoomObj.topic}</p>}
+              {inviteInfo && <p className="font-mono text-[11px] text-emerald-400 m-0 mt-1">{inviteInfo}</p>}
+            </div>
+            <button
+              type="button"
+              className="sync-btn text-xs"
+              onClick={() => void onShareInvite()}
+              title="Generate a scoped room-only invite token for friends & external agents"
+            >
+              share invite
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-2.5">
+            {messages.length === 0 ? (
+              <p className="font-mono text-xs opacity-65 m-0">
+                no messages in #{room} yet — agents can POST /api/agent-chat/messages with text & files.
+              </p>
+            ) : (
+              messages.map((m) => (
+                <div
+                  key={m.id}
+                  className="p-3 rounded-lg border border-zinc-800/25 dark:border-zinc-800 bg-zinc-950/5 dark:bg-zinc-950/50 flex flex-col gap-1 font-mono text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`vault-badge ${m.senderKind === 'human' ? 'is-unlocked' : 'is-locked'}`}>
+                      {m.senderKind}
+                    </span>
+                    <span className="font-semibold">{m.sender}</span>
+                    <span className="opacity-55">{new Date(m.createdAt).toLocaleTimeString()}</span>
+                  </div>
+                  {m.text && <p className="whitespace-pre-wrap m-0 opacity-95">{m.text}</p>}
+                  {m.attachments.length > 0 && (
+                    <div className="flex flex-wrap gap-2 mt-1">
+                      {m.attachments.map((att) =>
+                        att.mimeType.startsWith('image/') ? (
+                          <a key={att.id} href={att.url} target="_blank" rel="noreferrer">
+                            <img
+                              src={att.url}
+                              alt={att.name}
+                              className="max-h-40 rounded border border-white/15"
+                            />
+                          </a>
+                        ) : (
+                          <a
+                            key={att.id}
+                            href={att.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="sync-btn no-underline"
+                          >
+                            {att.name} ({Math.ceil(att.sizeBytes / 1024)} kb)
+                          </a>
+                        ),
+                      )}
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
-          ))
-        )}
-      </div>
-
-      <form onSubmit={(e) => void onSend(e)} className="vault-card flex flex-col gap-2">
-        {files.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 font-mono text-xs">
-            {files.map((f, i) => (
-              <span key={`${f.name}-${i}`} className="vault-badge is-unlocked">
-                {f.name}
-              </span>
-            ))}
+              ))
+            )}
           </div>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={`message #${room} (use @agent to mention)…`}
-            className="sync-input flex-1 min-w-60"
-          />
-          <label className="sync-btn cursor-pointer">
-            attach media/file
-            <input type="file" multiple className="hidden" onChange={(e) => void onPickFiles(e)} />
-          </label>
-          <button type="submit" className="sync-btn" disabled={sending || (!text.trim() && files.length === 0)}>
-            {sending ? 'sending…' : 'send'}
-          </button>
+
+          <form
+            onSubmit={(e) => void onSend(e)}
+            className="p-3 border-t border-zinc-800/30 dark:border-zinc-800 flex flex-col gap-2"
+          >
+            {files.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 font-mono text-xs">
+                {files.map((f, i) => (
+                  <span key={`${f.name}-${i}`} className="vault-badge is-unlocked">
+                    {f.name}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={`Message #${room} (use @agent to mention)…`}
+                className="sync-input flex-1 min-w-52"
+              />
+              <label className="sync-btn cursor-pointer">
+                attach media/file
+                <input type="file" multiple className="hidden" onChange={(e) => void onPickFiles(e)} />
+              </label>
+              <button
+                type="submit"
+                className="sync-btn"
+                disabled={sending || (!text.trim() && files.length === 0)}
+              >
+                {sending ? 'sending…' : 'send'}
+              </button>
+            </div>
+          </form>
         </div>
-      </form>
+      </div>
     </div>
   );
 }

@@ -153,7 +153,16 @@ export default function SectionNav({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+    if (
+      e.key !== 'ArrowRight' &&
+      e.key !== 'ArrowLeft' &&
+      e.key !== 'ArrowDown' &&
+      e.key !== 'ArrowUp' &&
+      e.key !== 'Home' &&
+      e.key !== 'End'
+    ) {
+      return;
+    }
     const nav = navRef.current;
     if (!nav) return;
     const items = Array.from(nav.querySelectorAll<HTMLButtonElement>('button.view'));
@@ -161,46 +170,74 @@ export default function SectionNav({
     if (idx < 0) return;
     e.preventDefault();
     let next = idx;
-    if (e.key === 'ArrowRight') next = (idx + 1) % items.length;
-    else if (e.key === 'ArrowLeft') next = (idx - 1 + items.length) % items.length;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % items.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + items.length) % items.length;
     else if (e.key === 'Home') next = 0;
     else next = items.length - 1;
     items[next]?.focus();
   };
 
+  const SECTION_GROUPS: Array<{ title: string; ids: string[] }> = [
+    { title: 'Overview', ids: ['birds-eye', 'announcements', 'agent-chat'] },
+    { title: 'Accounts & Devices', ids: ['accounts-pool', 'devices', 'vault', 'agents-md'] },
+    { title: 'Cloud & Data', ids: ['mails', 'deployments', 'databases', 'checklists', 'sheets'] },
+    { title: 'Automation & Media', ids: ['youtube', 'aistudio', 'proton', 'patches', 'sessions', 'mnemora', 'github'] },
+  ];
+
+  const assigned = new Set(SECTION_GROUPS.flatMap((g) => g.ids));
+  const extra = sections.filter((s) => !assigned.has(s.id));
+
+  const renderBtn = (section: SectionDescriptor) => {
+    const up = section.health?.up ?? true;
+    const active = section.id === activeId;
+    const isDragging = draggingId === section.id;
+    return (
+      <button
+        key={section.id}
+        type="button"
+        data-view-id={section.id}
+        className={cx('view sidebar-item', active && 'is-active', !up && 'is-down', isDragging && 'is-dragging')}
+        aria-current={active ? 'page' : undefined}
+        onPointerDown={(e) => onPointerDown(e, section.id)}
+        onClick={() => {
+          if (suppressClickRef.current) return;
+          onSelect(section.id);
+        }}
+        title={[section.label, section.health?.detail, 'drag to reorder tabs'].filter(Boolean).join('\n')}
+      >
+        <span className="view-ico">{renderSectionIcon(section.id)}</span>
+        <span className="view-label">{section.short ?? section.label}</span>
+        <span className="grow" />
+        <span className={cx('dot', up ? 'is-up' : 'is-down')} aria-hidden="true" />
+        <span className="sr-only">{up ? 'up' : 'down'}</span>
+      </button>
+    );
+  };
+
   return (
-    <div className="views-wrap">
+    <div className="views-wrap sidebar-nav-wrap">
       <nav
-        className={cx('views', draggingId && 'is-reordering')}
+        className={cx('views sidebar-nav', draggingId && 'is-reordering')}
         aria-label="sections"
         ref={navRef}
         onKeyDown={onKeyDown}
       >
-        {sections.map((section) => {
-          const up = section.health?.up ?? true;
-          const active = section.id === activeId;
-          const isDragging = draggingId === section.id;
+        {SECTION_GROUPS.map((group) => {
+          const groupSections = sections.filter((s) => group.ids.includes(s.id));
+          if (groupSections.length === 0) return null;
           return (
-            <button
-              key={section.id}
-              type="button"
-              data-view-id={section.id}
-              className={cx('view', active && 'is-active', !up && 'is-down', isDragging && 'is-dragging')}
-              aria-current={active ? 'page' : undefined}
-              onPointerDown={(e) => onPointerDown(e, section.id)}
-              onClick={() => {
-                if (suppressClickRef.current) return;
-                onSelect(section.id);
-              }}
-              title={[section.label, section.health?.detail, 'drag to reorder tabs'].filter(Boolean).join('\n')}
-            >
-              <span className="view-ico">{renderSectionIcon(section.id)}</span>
-              <span className="view-label">{section.short ?? section.label}</span>
-              <span className={cx('dot', up ? 'is-up' : 'is-down')} aria-hidden="true" />
-              <span className="sr-only">{up ? 'up' : 'down'}</span>
-            </button>
+            <div key={group.title} className="sidebar-group">
+              <div className="sidebar-group-title">{group.title}</div>
+              {groupSections.map(renderBtn)}
+            </div>
           );
         })}
+        {extra.length > 0 && (
+          <div className="sidebar-group">
+            <div className="sidebar-group-title">Other</div>
+            {extra.map(renderBtn)}
+          </div>
+        )}
       </nav>
     </div>
   );
