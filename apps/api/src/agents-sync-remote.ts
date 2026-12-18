@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import type { AgentsSyncPayload, AgentsSyncRun } from './agents-sync.js';
 import { AgentsSyncError } from './agents-sync.js';
 import { listDevices, type DeviceRow } from './devices.js';
@@ -31,6 +32,12 @@ function cleanCliXml(raw: string): string {
   return raw
     .replace(/#< CLIXML[\r\n]*<Objs[\s\S]*?<\/Objs>/g, '')
     .trim();
+}
+
+function runCompressedPowerShell(dev: DeviceRow, script: string, timeoutMs: number) {
+  const gzB64 = gzipSync(Buffer.from(script, 'utf8')).toString('base64');
+  const loader = `$ms=[IO.MemoryStream]::new([Convert]::FromBase64String('${gzB64}'));$gz=[IO.Compression.GzipStream]::new($ms,[IO.Compression.CompressionMode]::Decompress);$sr=[IO.StreamReader]::new($gz,[Text.Encoding]::UTF8);$c=$sr.ReadToEnd();Invoke-Expression $c`;
+  return runPowerShell(sshTargetFor(dev), loader, timeoutMs);
 }
 
 /** Shared PowerShell snippet to locate monitor/.env or default AGENTS.md + skills paths on a workstation. */
@@ -85,14 +92,20 @@ if (-not (Test-Path -LiteralPath $tsx)) {
   throw "tsx not found at $tsx -- run pnpm install in monitor/apps/api"
 }
 Set-Location -LiteralPath $apiDir
-$js = "import { loadAgentsSyncConfig, readAgentsSync } from './src/agents-sync.ts'; const r = await readAgentsSync(loadAgentsSyncConfig()); process.stdout.write(JSON.stringify(r));"
-$out = & $tsx -e $js 2>&1
-if ($LASTEXITCODE -ne 0) {
-  throw ("remote readAgentsSync failed: " + ($out -join "\`n"))
+$tmpTs = Join-Path $apiDir ('.jarvis-agents-sync-' + $PID + '.ts')
+try {
+  $js = "import { loadAgentsSyncConfig, readAgentsSync } from './src/agents-sync.ts'; const r = await readAgentsSync(loadAgentsSyncConfig()); process.stdout.write(JSON.stringify(r));"
+  [System.IO.File]::WriteAllText($tmpTs, $js, [System.Text.UTF8Encoding]::new($false))
+  $out = & $tsx $tmpTs 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    throw ("remote readAgentsSync failed: " + ($out -join "\`n"))
+  }
+  $out -join ""
+} finally {
+  Remove-Item -LiteralPath $tmpTs -Force -ErrorAction SilentlyContinue
 }
-$out -join ""
 `;
-  const res = await runPowerShell(sshTargetFor(dev), ps, 25_000);
+  const res = await runCompressedPowerShell(dev, ps, 25_000);
   if (res.code !== 0) {
     const errText = cleanCliXml(res.stderr) || cleanCliXml(res.stdout) || `exit ${res.code}`;
     throw new AgentsSyncError(
@@ -138,7 +151,7 @@ $obj = @{
 }
 $obj | ConvertTo-Json -Compress
 `;
-  const res = await runPowerShell(sshTargetFor(dev), ps, 15_000);
+  const res = await runCompressedPowerShell(dev, ps, 15_000);
   if (res.code !== 0) {
     throw new AgentsSyncError(
       `reading AGENTS.md on ${dev.name} failed: ${(res.stderr || res.stdout).trim()}`,
@@ -189,7 +202,7 @@ if (${includeMuse ? '$false' : '$true'}) { $args += '-SkipMuse' }
 exit $LASTEXITCODE
 `;
       try {
-        const res = await runPowerShell(sshTargetFor(dev), ps, includeMuse ? 240_000 : 120_000);
+        const res = await runCompressedPowerShell(dev, ps, includeMuse ? 240_000 : 120_000);
         const output = `${res.stdout}\n${res.stderr}`.trim();
         return {
           device: dev.name,
@@ -254,7 +267,7 @@ Write-Output ("SAVED_PATH=" + $src + " SAVED_BYTES=" + $bytes.Length)
 exit $code
 `;
       try {
-        const res = await runPowerShell(sshTargetFor(dev), ps, includeMuse ? 240_000 : 120_000);
+        const res = await runCompressedPowerShell(dev, ps, includeMuse ? 240_000 : 120_000);
         const output = `${res.stdout}\n${res.stderr}`.trim();
         return {
           device: dev.name,
@@ -428,7 +441,7 @@ foreach ($sp in $specs) {
   toolLinks = $links
 } | ConvertTo-Json -Depth 6 -Compress
 `;
-  const res = await runPowerShell(sshTargetFor(dev), ps, 20_000);
+  const res = await runCompressedPowerShell(dev, ps, 20_000);
   if (res.code !== 0) {
     throw new AgentsSyncError(
       `reading skills on ${dev.name} failed: ${(res.stderr || res.stdout).trim()}`,
@@ -472,7 +485,7 @@ $raw = [System.IO.File]::ReadAllBytes($md)
   b64 = [Convert]::ToBase64String($raw)
 } | ConvertTo-Json -Compress
 `;
-  const res = await runPowerShell(sshTargetFor(dev), ps, 15_000);
+  const res = await runCompressedPowerShell(dev, ps, 15_000);
   if (res.code !== 0) {
     throw new AgentsSyncError(
       `reading skill '${name}' on ${dev.name} failed: ${(res.stderr || res.stdout).trim()}`,
@@ -519,7 +532,7 @@ if (Test-Path -LiteralPath $script) {
 exit 0
 `;
       try {
-        const res = await runPowerShell(sshTargetFor(dev), ps, 120_000);
+        const res = await runCompressedPowerShell(dev, ps, 120_000);
         const output = `${res.stdout}\n${res.stderr}`.trim();
         return {
           device: dev.name,
@@ -601,7 +614,7 @@ if (Test-Path -LiteralPath $script) {
 exit 0
 `;
       try {
-        const res = await runPowerShell(sshTargetFor(dev), ps, 180_000);
+        const res = await runCompressedPowerShell(dev, ps, 180_000);
         const output = `${res.stdout}\n${res.stderr}`.trim();
         return {
           device: dev.name,
