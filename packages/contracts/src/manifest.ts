@@ -228,6 +228,20 @@ export const SECTIONS: readonly SectionDef[] = Object.freeze([
     healthPath: null,
     healthTimeoutMs: 20_000,
   }),
+  Object.freeze({
+    id: 'announcements',
+    label: 'announcements',
+    kind: 'native' as const,
+    healthPath: null,
+    healthTimeoutMs: 10_000,
+  }),
+  Object.freeze({
+    id: 'agent-chat',
+    label: 'agent chat',
+    kind: 'native' as const,
+    healthPath: null,
+    healthTimeoutMs: 10_000,
+  }),
   // ---- github: one tab holding the projects that live in github repos -------
   // the parent owns the strip entry and stays composite (health = its children);
   // each child is ONE project, named after its repo. a child is generic: the

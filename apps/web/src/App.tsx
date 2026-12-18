@@ -16,6 +16,7 @@ import ChecklistsSection from './components/ChecklistsSection';
 import PatchesSection from './components/PatchesSection';
 import SessionsSection from './components/SessionsSection';
 import AgentsSyncSection from './components/AgentsSyncSection';
+import { AgentChatSubtab, AnnouncementsSubtab } from './components/AgentCommsPanels';
 import BirdsEyeSection from './components/BirdsEyeSection';
 import DevicesSection from './components/DevicesSection';
 import UserMenu from './components/UserMenu';
@@ -618,6 +619,10 @@ export default function App(): ReactNode {
                         </>
                       }
                     />
+                  ) : section.id === 'announcements' ? (
+                    <AnnouncementsSubtab />
+                  ) : section.id === 'agent-chat' ? (
+                    <AgentChatSubtab />
                   ) : section.id === 'mnemora' ? (
                     <MnemoraSection active={section.id === activeId} />
                   ) : (

@@ -22,6 +22,7 @@ import { probeSheetsHealth } from './sheets.js';
 import { probeChecklistsHealth } from './checklists.js';
 import { probeDevicesHealth } from './devices.js';
 import { engineFetch } from './engine.js';
+import { getAnnouncementsPayload, listChatRooms } from './agent-comms.js';
 import { AgentsSyncError, loadAgentsSyncConfig, readAgentsSync } from './agents-sync.js';
 import { listOnlineWorkstations, readRemoteAgentsSync } from './agents-sync-remote.js';
 import { githubProjectDetail, loadGithubProjectConfig, readGithubProject } from './github.js';
@@ -100,6 +101,8 @@ const COLLECTORS: Readonly<Record<string, Collector>> = Object.freeze({
   'mails-apikeys': readMailsStatus,
   'mails-pulse': readPulseStatus,
   'agents-md': readAgentsSyncStatus,
+  announcements: readAnnouncementsStatus,
+  'agent-chat': readAgentChatStatus,
   'databases-supabase': readSupabaseStatus,
   'databases-neon': readNeonStatus,
   'deployments-vercel': readVercelStatus,
@@ -127,6 +130,24 @@ async function readMailsStatus(): Promise<StatusReport> {
     return { up: true, detail: 'mails: engine answers /health' };
   } catch (e) {
     return { up: false, detail: `mails: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+async function readAnnouncementsStatus(): Promise<StatusReport> {
+  try {
+    const p = await getAnnouncementsPayload(false);
+    return { up: true, detail: `announcements: ${p.announcements.length} active` };
+  } catch (e) {
+    return { up: false, detail: `announcements: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+async function readAgentChatStatus(): Promise<StatusReport> {
+  try {
+    const rooms = await listChatRooms();
+    return { up: true, detail: `agent chat: ${rooms.length} room(s) ready` };
+  } catch (e) {
+    return { up: false, detail: `agent chat: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
 
