@@ -17,6 +17,7 @@ import {
 import { cx } from '../cx';
 import Notice from './Notice';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
+import { AgentChatSubtab, AnnouncementsSubtab } from './AgentCommsPanels';
 import {
   AdcodeIcon,
   CursorIcon,
@@ -175,7 +176,7 @@ export default function AgentsSyncSection({
   active: boolean;
   banner?: ReactNode;
 }): ReactNode {
-  const [subtab, setSubtab] = useState<'agent' | 'skill'>('agent');
+  const [subtab, setSubtab] = useState<'agent' | 'skill' | 'announcements' | 'chat'>('agent');
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -318,6 +319,24 @@ export default function AgentsSyncSection({
         <AgentsSubtabs subtab={subtab} onSelect={setSubtab} />
         {banner}
         <SkillsSubtab />
+      </div>
+    );
+  }
+  if (subtab === 'announcements') {
+    return (
+      <div className="sync-wrap">
+        <AgentsSubtabs subtab={subtab} onSelect={setSubtab} />
+        {banner}
+        <AnnouncementsSubtab />
+      </div>
+    );
+  }
+  if (subtab === 'chat') {
+    return (
+      <div className="sync-wrap">
+        <AgentsSubtabs subtab={subtab} onSelect={setSubtab} />
+        {banner}
+        <AgentChatSubtab />
       </div>
     );
   }
@@ -782,8 +801,8 @@ function AgentsSubtabs({
   subtab,
   onSelect,
 }: {
-  subtab: 'agent' | 'skill';
-  onSelect: (t: 'agent' | 'skill') => void;
+  subtab: 'agent' | 'skill' | 'announcements' | 'chat';
+  onSelect: (t: 'agent' | 'skill' | 'announcements' | 'chat') => void;
 }): ReactNode {
   return (
     <div className="sync-subtabs" role="tablist" aria-label="agents sections">
@@ -804,6 +823,24 @@ function AgentsSubtabs({
         onClick={() => onSelect('skill')}
       >
         skill.md
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={subtab === 'announcements'}
+        className={cx('sync-subtab', subtab === 'announcements' && 'is-active')}
+        onClick={() => onSelect('announcements')}
+      >
+        announcements
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={subtab === 'chat'}
+        className={cx('sync-subtab', subtab === 'chat' && 'is-active')}
+        onClick={() => onSelect('chat')}
+      >
+        agent chat
       </button>
     </div>
   );

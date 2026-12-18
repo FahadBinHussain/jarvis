@@ -4721,3 +4721,94 @@ export async function approveVaultLeaseRow(
 export async function revokeVaultLeaseRow(leaseId: string): Promise<{ ok: true }> {
   return postJson(`/api/vault/leases/${encodeURIComponent(leaseId)}/revoke`, {});
 }
+
+export interface AnnouncementRow {
+  id: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  active: boolean;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AnnouncementsPayload {
+  ok: true;
+  rule: string;
+  vaultWindow: VaultWindowState | null;
+  announcements: AnnouncementRow[];
+  checkedAt: string;
+}
+
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+}
+
+export interface ChatMessageRow {
+  id: string;
+  room: string;
+  sender: string;
+  senderKind: 'human' | 'agent' | 'system';
+  text: string;
+  mentions: string[];
+  attachments: ChatAttachment[];
+  replyTo: string | null;
+  createdAt: string;
+}
+
+export async function fetchAnnouncements(all = true): Promise<AnnouncementsPayload> {
+  return getJson(`/api/announcements${all ? '?all=1' : ''}`) as Promise<AnnouncementsPayload>;
+}
+
+export async function createAnnouncementApi(params: {
+  title: string;
+  body: string;
+  pinned?: boolean;
+}): Promise<{ ok: true; announcement: AnnouncementRow }> {
+  return postJson('/api/announcements', params);
+}
+
+export async function toggleAnnouncementApi(id: string, active: boolean): Promise<{ ok: true }> {
+  return postJson(`/api/announcements/${encodeURIComponent(id)}/toggle`, { active });
+}
+
+export async function deleteAnnouncementApi(id: string): Promise<{ ok: true }> {
+  return postJson(`/api/announcements/${encodeURIComponent(id)}/delete`, {});
+}
+
+export async function fetchChatRooms(): Promise<{ ok: true; rooms: Array<{ slug: string; topic: string }> }> {
+  return getJson('/api/agent-chat/rooms') as Promise<{ ok: true; rooms: Array<{ slug: string; topic: string }> }>;
+}
+
+export async function createChatRoomApi(
+  slug: string,
+  topic = '',
+): Promise<{ ok: true; room: { slug: string; topic: string } }> {
+  return postJson('/api/agent-chat/rooms', { slug, topic });
+}
+
+export async function createRoomInviteApi(slug: string): Promise<{ ok: true; token: string; room: string }> {
+  return postJson(`/api/agent-chat/rooms/${encodeURIComponent(slug)}/invite`, {});
+}
+
+export async function fetchChatMessages(
+  room = 'general',
+): Promise<{ ok: true; room: string; messages: ChatMessageRow[] }> {
+  return getJson(`/api/agent-chat/messages?room=${encodeURIComponent(room)}`) as Promise<{
+    ok: true;
+    room: string;
+    messages: ChatMessageRow[];
+  }>;
+}
+
+export async function postChatMessageApi(params: {
+  room: string;
+  text: string;
+  files?: Array<{ name: string; mimeType: string; dataB64: string }>;
+}): Promise<{ ok: true; message: ChatMessageRow }> {
+  return postJson('/api/agent-chat/messages', params);
+}

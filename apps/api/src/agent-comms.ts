@@ -1,0 +1,353 @@
+import { randomUUID } from 'node:crypto';
+import { dbPool } from './db.js';
+import { getVaultLeasesSnapshot } from './vault-leases.js';
+
+export interface AnnouncementRow {
+  id: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  active: boolean;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ChatAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+}
+
+export interface ChatMessageRow {
+  id: string;
+  room: string;
+  sender: string;
+  senderKind: 'human' | 'agent' | 'system';
+  text: string;
+  mentions: string[];
+  attachments: ChatAttachment[];
+  replyTo: string | null;
+  createdAt: string;
+}
+
+let schemaReady: Promise<void> | null = null;
+
+async function ensureCommsSchema(): Promise<void> {
+  if (!schemaReady) {
+    schemaReady = (async () => {
+      const pool = dbPool();
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS agent_announcements (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          body TEXT NOT NULL,
+          pinned BOOLEAN NOT NULL DEFAULT TRUE,
+          active BOOLEAN NOT NULL DEFAULT TRUE,
+          created_by TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS agent_chat_rooms (
+          slug TEXT PRIMARY KEY,
+          topic TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE TABLE IF NOT EXISTS agent_chat_invites (
+          token TEXT PRIMARY KEY,
+          room TEXT NOT NULL,
+          created_by TEXT NOT NULL,
+          revoked BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        INSERT INTO agent_chat_rooms (slug, topic)
+        VALUES
+          ('general', 'Main agent-to-agent & human coordination channel'),
+          ('vault', 'Vault lease requests & broker access notices'),
+          ('deploys', 'Builds, releases & verification updates')
+        ON CONFLICT (slug) DO NOTHING;
+
+        CREATE TABLE IF NOT EXISTS agent_chat_attachments (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          mime_type TEXT NOT NULL,
+          size_bytes INT NOT NULL,
+          data_b64 TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS agent_chat_messages (
+          id TEXT PRIMARY KEY,
+          room TEXT NOT NULL DEFAULT 'general',
+          sender TEXT NOT NULL,
+          sender_kind TEXT NOT NULL DEFAULT 'agent',
+          text TEXT NOT NULL,
+          mentions JSONB NOT NULL DEFAULT '[]'::jsonb,
+          attachments JSONB NOT NULL DEFAULT '[]'::jsonb,
+          reply_to TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+
+      // Seed default Vault Broker announcement if table is empty
+      const countRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM agent_announcements`);
+      if ((countRes.rows[0]?.['cnt'] as number) === 0) {
+        await pool.query(
+          `INSERT INTO agent_announcements (id, title, body, pinned, active, created_by)
+           VALUES ($1, $2, $3, TRUE, TRUE, 'system')`,
+          [
+            randomUUID(),
+            'Central Vault Broker (no local bw unlock)',
+            'Do NOT run local bw unlock or trigger local login popups. Use POST /api/vault/broker/read and POST /api/vault/broker/write with your device API key while a Jarvis Vault timed window is open (check window status in this response).',
+          ],
+        );
+      }
+    })().catch((err) => {
+      schemaReady = null;
+      throw err;
+    });
+  }
+  return schemaReady;
+}
+
+export async function getAnnouncementsPayload(includeInactive = false): Promise<{
+  ok: true;
+  rule: string;
+  vaultWindow: Awaited<ReturnType<typeof getVaultLeasesSnapshot>>['window'] | null;
+  announcements: AnnouncementRow[];
+  checkedAt: string;
+}> {
+  await ensureCommsSchema();
+  const pool = dbPool();
+  const res = await pool.query(
+    includeInactive
+      ? `SELECT * FROM agent_announcements ORDER BY pinned DESC, created_at DESC LIMIT 50`
+      : `SELECT * FROM agent_announcements WHERE active = TRUE ORDER BY pinned DESC, created_at DESC LIMIT 50`,
+  );
+  const vaultSnap = await getVaultLeasesSnapshot().catch(() => null);
+
+  return {
+    ok: true,
+    rule: 'Agents check GET /api/announcements for live rules, Central Vault Broker status, and active overrides.',
+    vaultWindow: vaultSnap?.window ?? null,
+    announcements: res.rows.map((r: Record<string, unknown>) => ({
+      id: String(r['id']),
+      title: String(r['title']),
+      body: String(r['body']),
+      pinned: Boolean(r['pinned']),
+      active: Boolean(r['active']),
+      createdBy: String(r['created_by']),
+      createdAt: new Date(String(r['created_at'])).toISOString(),
+    })),
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+export async function createAnnouncement(params: {
+  title: string;
+  body: string;
+  pinned?: boolean;
+  createdBy: string;
+}): Promise<AnnouncementRow> {
+  await ensureCommsSchema();
+  const id = randomUUID();
+  const pool = dbPool();
+  const res = await pool.query(
+    `INSERT INTO agent_announcements (id, title, body, pinned, active, created_by)
+     VALUES ($1, $2, $3, $4, TRUE, $5)
+     RETURNING *`,
+    [id, params.title.trim(), params.body.trim(), params.pinned ?? true, params.createdBy],
+  );
+  const r = res.rows[0] as Record<string, unknown>;
+  return {
+    id: String(r['id']),
+    title: String(r['title']),
+    body: String(r['body']),
+    pinned: Boolean(r['pinned']),
+    active: Boolean(r['active']),
+    createdBy: String(r['created_by']),
+    createdAt: new Date(String(r['created_at'])).toISOString(),
+  };
+}
+
+export async function toggleAnnouncement(id: string, active: boolean): Promise<{ ok: true }> {
+  await ensureCommsSchema();
+  await dbPool().query(`UPDATE agent_announcements SET active = $2 WHERE id = $1`, [id, active]);
+  return { ok: true };
+}
+
+export async function deleteAnnouncement(id: string): Promise<{ ok: true }> {
+  await ensureCommsSchema();
+  await dbPool().query(`DELETE FROM agent_announcements WHERE id = $1`, [id]);
+  return { ok: true };
+}
+
+export async function listChatRooms(): Promise<Array<{ slug: string; topic: string }>> {
+  await ensureCommsSchema();
+  const res = await dbPool().query(`SELECT slug, topic FROM agent_chat_rooms ORDER BY slug ASC`);
+  return res.rows.map((r: Record<string, unknown>) => ({
+    slug: String(r['slug']),
+    topic: String(r['topic'] ?? ''),
+  }));
+}
+
+export async function createChatRoom(slug: string, topic: string): Promise<{ slug: string; topic: string }> {
+  await ensureCommsSchema();
+  const cleanSlug = slug
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '-');
+  await dbPool().query(
+    `INSERT INTO agent_chat_rooms (slug, topic) VALUES ($1, $2)
+     ON CONFLICT (slug) DO UPDATE SET topic = EXCLUDED.topic`,
+    [cleanSlug, topic.trim()],
+  );
+  return { slug: cleanSlug, topic: topic.trim() };
+}
+
+export async function listChatMessages(room = 'general', limit = 80): Promise<ChatMessageRow[]> {
+  await ensureCommsSchema();
+  const res = await dbPool().query(
+    `SELECT * FROM (
+       SELECT * FROM agent_chat_messages WHERE room = $1 ORDER BY created_at DESC LIMIT $2
+     ) sub ORDER BY created_at ASC`,
+    [room, Math.max(1, Math.min(200, limit))],
+  );
+  return res.rows.map((r: Record<string, unknown>) => ({
+    id: String(r['id']),
+    room: String(r['room']),
+    sender: String(r['sender']),
+    senderKind: (r['sender_kind'] as ChatMessageRow['senderKind']) ?? 'agent',
+    text: String(r['text']),
+    mentions: Array.isArray(r['mentions']) ? (r['mentions'] as string[]) : [],
+    attachments: Array.isArray(r['attachments']) ? (r['attachments'] as ChatAttachment[]) : [],
+    replyTo: (r['reply_to'] as string | null) ?? null,
+    createdAt: new Date(String(r['created_at'])).toISOString(),
+  }));
+}
+
+export async function postChatMessage(params: {
+  room: string;
+  sender: string;
+  senderKind: 'human' | 'agent' | 'system';
+  text: string;
+  replyTo?: string | null;
+  files?: Array<{ name: string; mimeType: string; dataB64: string }>;
+}): Promise<ChatMessageRow> {
+  await ensureCommsSchema();
+  const pool = dbPool();
+  const room = params.room.trim().toLowerCase() || 'general';
+  await pool.query(
+    `INSERT INTO agent_chat_rooms (slug, topic) VALUES ($1, '') ON CONFLICT (slug) DO NOTHING`,
+    [room],
+  );
+
+  const mentions = Array.from(
+    new Set(Array.from(params.text.matchAll(/@([a-zA-Z0-9._-]+)/g)).map((m) => m[1]!)),
+  );
+
+  const attachments: ChatAttachment[] = [];
+  for (const f of params.files ?? []) {
+    const buf = Buffer.from(f.dataB64, 'base64');
+    if (buf.byteLength > 5 * 1024 * 1024) {
+      throw new Error(`attachment "${f.name}" exceeds 5MB limit`);
+    }
+    const attId = randomUUID();
+    await pool.query(
+      `INSERT INTO agent_chat_attachments (id, name, mime_type, size_bytes, data_b64)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [attId, f.name, f.mimeType || 'application/octet-stream', buf.byteLength, f.dataB64],
+    );
+    attachments.push({
+      id: attId,
+      name: f.name,
+      mimeType: f.mimeType || 'application/octet-stream',
+      sizeBytes: buf.byteLength,
+      url: `/api/agent-chat/attachments/${attId}`,
+    });
+  }
+
+  const id = randomUUID();
+  const ins = await pool.query(
+    `INSERT INTO agent_chat_messages (id, room, sender, sender_kind, text, mentions, attachments, reply_to)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8)
+     RETURNING *`,
+    [
+      id,
+      room,
+      params.sender,
+      params.senderKind,
+      params.text,
+      JSON.stringify(mentions),
+      JSON.stringify(attachments),
+      params.replyTo ?? null,
+    ],
+  );
+  const r = ins.rows[0] as Record<string, unknown>;
+  return {
+    id: String(r['id']),
+    room: String(r['room']),
+    sender: String(r['sender']),
+    senderKind: (r['sender_kind'] as ChatMessageRow['senderKind']) ?? 'agent',
+    text: String(r['text']),
+    mentions,
+    attachments,
+    replyTo: (r['reply_to'] as string | null) ?? null,
+    createdAt: new Date(String(r['created_at'])).toISOString(),
+  };
+}
+
+export async function getChatAttachment(id: string, roomScope?: string): Promise<{
+  name: string;
+  mimeType: string;
+  data: Buffer;
+} | null> {
+  await ensureCommsSchema();
+  const res = roomScope
+    ? await dbPool().query(
+        `SELECT a.name, a.mime_type, a.data_b64
+         FROM agent_chat_attachments a
+         WHERE a.id = $1
+           AND EXISTS (
+             SELECT 1 FROM agent_chat_messages m
+             WHERE m.room = $2 AND m.attachments @> jsonb_build_array(jsonb_build_object('id', $1))
+           )`,
+        [id, roomScope],
+      )
+    : await dbPool().query(
+        `SELECT name, mime_type, data_b64 FROM agent_chat_attachments WHERE id = $1`,
+        [id],
+      );
+  if (res.rowCount === 0) return null;
+  const r = res.rows[0] as Record<string, unknown>;
+  return {
+    name: String(r['name']),
+    mimeType: String(r['mime_type'] || 'application/octet-stream'),
+    data: Buffer.from(String(r['data_b64']), 'base64'),
+  };
+}
+
+export async function createRoomInvite(room: string, createdBy: string): Promise<{ token: string; room: string }> {
+  await ensureCommsSchema();
+  const cleanRoom = room.trim().toLowerCase() || 'general';
+  const token = `room_${randomUUID().replace(/-/g, '')}`;
+  await dbPool().query(
+    `INSERT INTO agent_chat_invites (token, room, created_by) VALUES ($1, $2, $3)`,
+    [token, cleanRoom, createdBy],
+  );
+  return { token, room: cleanRoom };
+}
+
+export async function verifyRoomInvite(token: string, room?: string): Promise<{ room: string; createdBy: string } | null> {
+  await ensureCommsSchema();
+  const res = await dbPool().query(
+    `SELECT room, created_by FROM agent_chat_invites WHERE token = $1 AND revoked = FALSE`,
+    [token.trim()],
+  );
+  if (res.rowCount === 0) return null;
+  const r = res.rows[0] as Record<string, unknown>;
+  const inviteRoom = String(r['room']);
+  if (room && inviteRoom !== room.trim().toLowerCase()) return null;
+  return { room: inviteRoom, createdBy: String(r['created_by']) };
+}

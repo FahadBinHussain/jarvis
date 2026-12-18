@@ -39,6 +39,7 @@ import { createCoreApp } from './core-routes.js';
 import { createNodeListener } from './hono-bridge.js';
 import { createPoolApp } from './pool-routes.js';
 import { createVaultLeaseApp } from './vault-lease-routes.js';
+import { createAgentCommsApp } from './agent-comms-routes.js';
 import { startDeploymentsKeeper } from './deployments.js';
 
 process.on('unhandledRejection', (reason) => {
@@ -411,6 +412,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (path === '/api/vault/leases' || path.startsWith('/api/vault/leases/') || path.startsWith('/api/vault/broker/')) {
     const vaultLeaseListener = createNodeListener(createVaultLeaseApp(config.allowedOrigins, () => req));
     await vaultLeaseListener(req, res);
+    return;
+  }
+
+  if (path === '/api/announcements' || path.startsWith('/api/announcements/') || path.startsWith('/api/agent-chat/')) {
+    const commsListener = createNodeListener(createAgentCommsApp(config.allowedOrigins, () => req));
+    await commsListener(req, res);
     return;
   }
 
