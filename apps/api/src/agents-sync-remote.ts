@@ -29,6 +29,13 @@ function sshTargetFor(dev: DeviceRow): SshTarget {
 }
 
 function cleanCliXml(raw: string): string {
+  const errLines: string[] = [];
+  const errRe = /<S S="Error">([\s\S]*?)<\/S>/g;
+  let m: RegExpExecArray | null;
+  while ((m = errRe.exec(raw)) !== null) {
+    errLines.push(m[1]!.replace(/_x000D__x000A_/g, '\n').replace(/_x000A_/g, '\n'));
+  }
+  if (errLines.length > 0) return errLines.join('').trim();
   return raw
     .replace(/#< CLIXML[\r\n]*<Objs[\s\S]*?<\/Objs>/g, '')
     .trim();
@@ -64,7 +71,7 @@ if (Test-Path -LiteralPath $envFile) {
     if (-not $t -or $t.StartsWith('#') -or -not $t.Contains('=')) { continue }
     $idx = $t.IndexOf('=')
     $k = $t.Substring(0, $idx).Trim()
-    $v = $t.Substring(idx + 1).Trim().Trim('"').Trim("'")
+    $v = $t.Substring($idx + 1).Trim().Trim('"').Trim("'")
     if ($k.StartsWith('SECTION_AGENTS_MD_')) {
       $cfg[$k] = $v
       [Environment]::SetEnvironmentVariable($k, $v, 'Process')
