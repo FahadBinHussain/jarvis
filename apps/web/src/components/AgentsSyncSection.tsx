@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  fetchAgentsMdContent,
   fetchAgentsSync,
+  fetchSkillContent,
+  fetchSkillsOverview,
+  installSkillFromSource,
   RequestError,
   runAgentsSync,
+  saveAgentsMdAndSync,
+  saveSkillAndSync,
   type AgentsSyncPayload,
+  type SkillsOverviewPayload,
   type SyncTargetRow,
   type SyncVerdict,
 } from '../api';
@@ -162,11 +169,21 @@ const APP_GROUPS: readonly AppGroupConfig[] = [
 ];
 
 export default function AgentsSyncSection({ active }: { active: boolean }): ReactNode {
+  const [subtab, setSubtab] = useState<'agent' | 'skill'>('agent');
   const [state, setState] = useState<State>({ phase: 'loading' });
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [runNote, setRunNote] = useState<string | null>(null);
+  const [runBad, setRunBad] = useState(false);
   const [onlyProblems, setOnlyProblems] = useState(false);
+
+  // Live AGENTS.md editor state
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editorLoading, setEditorLoading] = useState(false);
+  const [editorSaving, setEditorSaving] = useState(false);
+  const [editorText, setEditorText] = useState('');
+  const [editorDevice, setEditorDevice] = useState<string | null>(null);
+  const [includeMuseOnSave, setIncludeMuseOnSave] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     setBusy(true);
@@ -193,17 +210,62 @@ export default function AgentsSyncSection({ active }: { active: boolean }): Reac
   const onSyncNow = useCallback(async (): Promise<void> => {
     setSyncing(true);
     setRunNote(null);
+    setRunBad(false);
     try {
       const run = await runAgentsSync();
       setRunNote(run.ok ? run.detail : `the sync failed: ${run.detail}`);
+      setRunBad(!run.ok);
     } catch (err) {
       const e = err as RequestError;
       setRunNote(`the sync could not be started: ${e.message}`);
+      setRunBad(true);
     } finally {
       setSyncing(false);
       await load();
     }
   }, [load]);
+
+  const onToggleEditor = useCallback(async () => {
+    if (editorOpen) {
+      setEditorOpen(false);
+      return;
+    }
+    setEditorOpen(true);
+    setEditorLoading(true);
+    setRunNote(null);
+    setRunBad(false);
+    try {
+      const doc = await fetchAgentsMdContent(state.phase === 'ready' ? state.data.device : undefined);
+      setEditorText(doc.content);
+      setEditorDevice(doc.device);
+    } catch (err) {
+      const e = err as RequestError;
+      setRunNote(`could not load AGENTS.md: ${e.message}`);
+      setRunBad(true);
+    } finally {
+      setEditorLoading(false);
+    }
+  }, [editorOpen, state]);
+
+  const onSaveAndSync = useCallback(async () => {
+    if (!editorText.trim()) return;
+    setEditorSaving(true);
+    setRunNote(null);
+    setRunBad(false);
+    try {
+      const res = await saveAgentsMdAndSync(editorText, includeMuseOnSave);
+      setRunNote(res.detail);
+      setRunBad(!res.ok);
+      if (res.ok) setEditorOpen(false);
+    } catch (err) {
+      const e = err as RequestError;
+      setRunNote(`save & sync failed: ${e.message}`);
+      setRunBad(true);
+    } finally {
+      setEditorSaving(false);
+      await load();
+    }
+  }, [editorText, includeMuseOnSave, load]);
 
   const rows = useMemo(() => {
     if (state.phase !== 'ready') return [];
@@ -244,10 +306,27 @@ export default function AgentsSyncSection({ active }: { active: boolean }): Reac
     return result;
   }, [rows]);
 
-  if (state.phase === 'loading') return <p className="dim sync-note">checking every copy of your rules and skills…</p>;
+  if (subtab === 'skill') {
+    return (
+      <div className="sync-wrap">
+        <AgentsSubtabs subtab={subtab} onSelect={setSubtab} />
+        <SkillsSubtab />
+      </div>
+    );
+  }
+
+  if (state.phase === 'loading') {
+    return (
+      <div className="sync-wrap">
+        <AgentsSubtabs subtab={subtab} onSelect={setSubtab} />
+        <p className="dim sync-note">checking every copy of your rules and skills…</p>
+      </div>
+    );
+  }
   if (state.phase === 'error') {
     return (
       <div className="sync-wrap">
+        <AgentsSubtabs subtab={subtab} onSelect={setSubtab} />
         <Notice kind="bad" title={state.message} body={state.hint} />
         <button type="button" className="retry" onClick={() => void load()}>
           try again
@@ -262,6 +341,7 @@ export default function AgentsSyncSection({ active }: { active: boolean }): Reac
 
   return (
     <div className="sync-wrap">
+      <AgentsSubtabs subtab={subtab} onSelect={setSubtab} />
       <div className="sync-head">
         <span
           className={cx('sync-chip', summary.attention > 0 ? 'is-gone' : 'is-live')}
@@ -286,14 +366,28 @@ export default function AgentsSyncSection({ active }: { active: boolean }): Reac
             {summary.pending} waiting
           </span>
         )}
+        {data.workstations && data.workstations.length > 0 && (
+          <span className="sync-chip is-live" title={`online tailnet workstations: ${data.workstations.join(', ')}`}>
+            {data.workstations.join(' · ')}
+          </span>
+        )}
         <span className="sync-title">agents.md sync</span>
         <span className="grow" />
-        <LastUpdatedBadge checkedAt={data.checkedAt} loading={busy || syncing} />
+        <LastUpdatedBadge checkedAt={data.checkedAt} loading={busy || syncing || editorSaving} />
+        <button
+          type="button"
+          className={cx('sync-run', editorOpen && 'is-active')}
+          onClick={() => void onToggleEditor()}
+          disabled={editorSaving}
+          title="edit AGENTS.md directly in Jarvis and sync to every online device & tool"
+        >
+          {editorOpen ? 'close editor' : 'edit AGENTS.md'}
+        </button>
         <button
           type="button"
           className="sync-run"
           onClick={() => void onSyncNow()}
-          disabled={syncing}
+          disabled={syncing || editorSaving}
           title="run the watcher once, right now. it rewrites every copy from the source. the Muse target is left out: it needs a browser tab and must never open one behind your back."
         >
           {syncing ? 'syncing…' : 'sync now'}
@@ -301,9 +395,50 @@ export default function AgentsSyncSection({ active }: { active: boolean }): Reac
       </div>
 
       {runNote && (
-        <p className={cx('sync-note', syncing ? '' : 'is-bad')} role="status">
+        <p className={cx('sync-note', runBad ? 'is-bad' : '')} role="status">
           {runNote}
         </p>
+      )}
+
+      {editorOpen && (
+        <section className="sync-editor-box" aria-label="AGENTS.md editor">
+          <div className="sync-editor-head">
+            <strong>edit global AGENTS.md</strong>
+            <span className="dim">
+              {editorDevice ? `loaded from ${editorDevice} · ` : ''}
+              {new TextEncoder().encode(editorText).length.toLocaleString()} bytes ·{' '}
+              {editorText ? editorText.split(/\r?\n/).length : 0} lines
+            </span>
+            <span className="grow" />
+            <label className="sync-editor-check">
+              <input
+                type="checkbox"
+                checked={includeMuseOnSave}
+                onChange={(e) => setIncludeMuseOnSave(e.target.checked)}
+              />
+              include Muse tab
+            </label>
+            <button
+              type="button"
+              className="sync-run"
+              onClick={() => void onSaveAndSync()}
+              disabled={editorLoading || editorSaving || !editorText.trim()}
+            >
+              {editorSaving ? 'saving & syncing…' : 'save & sync to all devices & tools'}
+            </button>
+          </div>
+          {editorLoading ? (
+            <p className="dim sync-note">loading AGENTS.md from workstation…</p>
+          ) : (
+            <textarea
+              className="sync-editor-textarea"
+              value={editorText}
+              onChange={(e) => setEditorText(e.target.value)}
+              spellCheck={false}
+              rows={18}
+            />
+          )}
+        </section>
       )}
 
       {/* the source, so a reader knows what "in sync" is measured against. */}
@@ -630,5 +765,288 @@ function CopyButton({ text }: { text: string }): ReactNode {
     >
       {state === 'copied' ? 'copied' : state === 'failed' ? 'copy failed' : 'copy'}
     </button>
+  );
+}
+
+function AgentsSubtabs({
+  subtab,
+  onSelect,
+}: {
+  subtab: 'agent' | 'skill';
+  onSelect: (t: 'agent' | 'skill') => void;
+}): ReactNode {
+  return (
+    <div className="sync-subtabs" role="tablist" aria-label="agents sections">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={subtab === 'agent'}
+        className={cx('sync-subtab', subtab === 'agent' && 'is-active')}
+        onClick={() => onSelect('agent')}
+      >
+        agent.md
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={subtab === 'skill'}
+        className={cx('sync-subtab', subtab === 'skill' && 'is-active')}
+        onClick={() => onSelect('skill')}
+      >
+        skill.md
+      </button>
+    </div>
+  );
+}
+
+function SkillsSubtab(): ReactNode {
+  const [data, setData] = useState<SkillsOverviewPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<{ msg: string; fix: string } | null>(null);
+  const [query, setQuery] = useState('');
+  const [installSrc, setInstallSrc] = useState('');
+  const [installing, setInstalling] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [noteBad, setNoteBad] = useState(false);
+
+  const [editingName, setEditingName] = useState<string | null>(null);
+  const [newSkillMode, setNewSkillMode] = useState(false);
+  const [skillNameInput, setSkillNameInput] = useState('');
+  const [skillText, setSkillText] = useState('');
+  const [savingSkill, setSavingSkill] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr(null);
+    try {
+      const res = await fetchSkillsOverview();
+      setData(res);
+    } catch (e) {
+      const re = e as RequestError;
+      setErr({ msg: re.message, fix: re.hint });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const onInstall = useCallback(async () => {
+    if (!installSrc.trim()) return;
+    setInstalling(true);
+    setNote(null);
+    setNoteBad(false);
+    try {
+      const res = await installSkillFromSource(installSrc);
+      setNote(res.detail);
+      setNoteBad(!res.ok);
+      if (res.ok) setInstallSrc('');
+      await load();
+    } catch (e) {
+      const re = e as RequestError;
+      setNote(`install failed: ${re.message}`);
+      setNoteBad(true);
+    } finally {
+      setInstalling(false);
+    }
+  }, [installSrc, load]);
+
+  const onOpenSkill = useCallback(async (name: string) => {
+    setNewSkillMode(false);
+    setEditingName(name);
+    setSkillNameInput(name);
+    setSkillText('loading…');
+    try {
+      const res = await fetchSkillContent(name, data?.device);
+      setSkillText(res.content);
+    } catch (e) {
+      const re = e as RequestError;
+      setNote(`could not read ${name}: ${re.message}`);
+      setNoteBad(true);
+      setEditingName(null);
+    }
+  }, [data?.device]);
+
+  const onNewSkill = useCallback(() => {
+    setEditingName('__new__');
+    setNewSkillMode(true);
+    setSkillNameInput('');
+    setSkillText('---\nname: my-skill\ndescription: "describe when agents should use this skill"\n---\n\n# My Skill\n\nInstructions here.\n');
+  }, []);
+
+  const onSaveSkill = useCallback(async () => {
+    const targetName = (newSkillMode ? skillNameInput : editingName ?? '').trim();
+    if (!targetName || !skillText.trim()) return;
+    setSavingSkill(true);
+    setNote(null);
+    setNoteBad(false);
+    try {
+      const res = await saveSkillAndSync(targetName, skillText);
+      setNote(res.detail);
+      setNoteBad(!res.ok);
+      if (res.ok) {
+        setEditingName(null);
+        setNewSkillMode(false);
+      }
+      await load();
+    } catch (e) {
+      const re = e as RequestError;
+      setNote(`save skill failed: ${re.message}`);
+      setNoteBad(true);
+    } finally {
+      setSavingSkill(false);
+    }
+  }, [newSkillMode, skillNameInput, editingName, skillText, load]);
+
+  const filtered = useMemo(() => {
+    if (!data) return [];
+    const q = query.trim().toLowerCase();
+    if (!q) return data.skills;
+    return data.skills.filter(
+      (s) => s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q),
+    );
+  }, [data, query]);
+
+  if (loading && !data) return <p className="dim sync-note">scanning ~/.agents/skills and tool links…</p>;
+  if (err) {
+    return (
+      <>
+        <Notice kind="bad" title={err.msg} body={err.fix} />
+        <button type="button" className="retry" onClick={() => void load()}>
+          try again
+        </button>
+      </>
+    );
+  }
+  if (!data) return null;
+
+  return (
+    <>
+      <div className="sync-head">
+        <span className="sync-chip is-live">{data.skills.length} skills</span>
+        {data.workstations.length > 0 && (
+          <span className="sync-chip is-live">{data.workstations.join(' · ')}</span>
+        )}
+        <span className="sync-title">unified skills hub</span>
+        <span className="grow" />
+        <button type="button" className="sync-run" onClick={onNewSkill}>
+          + new skill
+        </button>
+        <button type="button" className="sync-run" onClick={() => void load()} disabled={loading}>
+          {loading ? 'refreshing…' : 'refresh'}
+        </button>
+      </div>
+
+      <div className="sync-source">
+        <span className="sync-source-label">hub</span>
+        <span className="sync-source-path">{data.skillsRoot}</span>
+        <span className="sync-source-meta">
+          {data.toolLinks.map((t) => `${t.label}: ${t.verdict}`).join(' · ')}
+        </span>
+      </div>
+
+      <div className="sync-install-bar">
+        <input
+          type="text"
+          className="sync-input"
+          value={installSrc}
+          onChange={(e) => setInstallSrc(e.target.value)}
+          placeholder="install skill: owner/repo, github url, npx skills add ..., or raw SKILL.md url"
+        />
+        <button
+          type="button"
+          className="sync-run"
+          onClick={() => void onInstall()}
+          disabled={installing || !installSrc.trim()}
+        >
+          {installing ? 'installing & syncing…' : 'install & sync to all devices'}
+        </button>
+      </div>
+
+      {note && (
+        <p className={cx('sync-note', noteBad ? 'is-bad' : '')} role="status">
+          {note}
+        </p>
+      )}
+
+      {editingName && (
+        <section className="sync-editor-box" aria-label="SKILL.md editor">
+          <div className="sync-editor-head">
+            <strong>{newSkillMode ? 'create new skill' : `edit skill: ${editingName}`}</strong>
+            {newSkillMode && (
+              <input
+                type="text"
+                className="sync-input sync-input-sm"
+                value={skillNameInput}
+                onChange={(e) => setSkillNameInput(e.target.value)}
+                placeholder="skill-name (kebab-case)"
+              />
+            )}
+            <span className="grow" />
+            <button
+              type="button"
+              className="sync-run"
+              onClick={() => void onSaveSkill()}
+              disabled={savingSkill || !skillText.trim() || (newSkillMode && !skillNameInput.trim())}
+            >
+              {savingSkill ? 'saving & syncing…' : 'save & sync to all devices & tools'}
+            </button>
+            <button
+              type="button"
+              className="sync-filter"
+              onClick={() => {
+                setEditingName(null);
+                setNewSkillMode(false);
+              }}
+            >
+              cancel
+            </button>
+          </div>
+          <textarea
+            className="sync-editor-textarea"
+            value={skillText}
+            onChange={(e) => setSkillText(e.target.value)}
+            spellCheck={false}
+            rows={16}
+          />
+        </section>
+      )}
+
+      <div className="sync-toolbar">
+        <input
+          type="search"
+          className="sync-input sync-input-sm"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="filter installed skills…"
+        />
+        <span className="grow" />
+        <span className="dim">YAML frontmatter is normalized automatically for MiniMax Code, Qoder, Kiro, Trae &amp; Antigravity</span>
+      </div>
+
+      <div className="sync-list">
+        {filtered.map((s) => (
+          <article key={s.name} className={cx('sync-card', s.hasFrontmatter ? 'is-live' : 'is-blind')}>
+            <div className="sync-card-head">
+              <span className={cx('sync-chip', s.hasFrontmatter ? 'is-live' : 'is-blind')}>
+                {s.hasFrontmatter ? 'ready' : 'no frontmatter'}
+              </span>
+              <span className="sync-app-name">{s.name}</span>
+              <span className="sync-size">{bytes(s.bytes)}</span>
+              <span className="sync-when">edited {ago(s.modifiedAt)}</span>
+              <span className="sync-card-actions">
+                <button type="button" className="sync-retry" onClick={() => void onOpenSkill(s.name)}>
+                  edit SKILL.md
+                </button>
+              </span>
+            </div>
+            {s.description && <p className="sync-detail">{s.description}</p>}
+          </article>
+        ))}
+        {filtered.length === 0 && <p className="dim sync-note">no matching skills found.</p>}
+      </div>
+    </>
   );
 }

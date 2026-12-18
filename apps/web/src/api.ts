@@ -3241,6 +3241,8 @@ export interface SyncTargetRow {
 
 export interface AgentsSyncPayload {
   checkedAt: string;
+  device?: string;
+  workstations?: string[];
   source:
     | { path: string; bytes: number; sha256: string; lines: number; modifiedAt: string }
     | { error: string };
@@ -3279,6 +3281,150 @@ export async function fetchAgentsSync(): Promise<AgentsSyncPayload> {
     );
   }
   return payload as AgentsSyncPayload;
+}
+
+export interface AgentsMdContentPayload {
+  ok: true;
+  device: string;
+  path: string;
+  content: string;
+  bytes: number;
+  lines: number;
+  sha256: string;
+  modifiedAt: string;
+}
+
+export async function fetchAgentsMdContent(device?: string): Promise<AgentsMdContentPayload> {
+  const path = device ? `/api/agents-sync/content?device=${encodeURIComponent(device)}` : '/api/agents-sync/content';
+  const payload = (await getJson(path)) as ({ ok?: boolean; error?: string; fix?: string } & Partial<AgentsMdContentPayload>) | null;
+  if (!payload || payload.ok !== true || typeof payload.content !== 'string') {
+    throw new RequestError(
+      payload?.error ?? 'could not read AGENTS.md content',
+      payload?.fix ?? `GET ${apiUrl(path)} did not return content`,
+    );
+  }
+  return payload as AgentsMdContentPayload;
+}
+
+export interface AgentsSyncSavePayload {
+  ok: boolean;
+  detail: string;
+  output?: string;
+  results?: Array<{ device: string; ok: boolean; detail: string; exitCode: number | null }>;
+}
+
+export async function saveAgentsMdAndSync(content: string, includeMuse = false): Promise<AgentsSyncSavePayload> {
+  const url = apiUrl('/api/agents-sync/save');
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ content, includeMuse }),
+    });
+  } catch (err) {
+    throw new RequestError('could not reach the monitor api to save AGENTS.md', (err as Error).message);
+  }
+  const body = (await response.json().catch(() => null)) as
+    | ({ error?: string; fix?: string } & Partial<AgentsSyncSavePayload>)
+    | null;
+  if (!response.ok || !body) {
+    throw new RequestError(
+      body?.error ?? `monitor api answered HTTP ${response.status}`,
+      body?.fix ?? `POST ${url} failed`,
+    );
+  }
+  return {
+    ok: body.ok === true,
+    detail: body.detail ?? (body.ok ? 'saved & synced' : 'sync failed'),
+    output: body.output,
+    results: body.results,
+  };
+}
+
+export interface SkillEntry {
+  name: string;
+  description: string;
+  bytes: number;
+  hasFrontmatter: boolean;
+  modifiedAt: string;
+}
+
+export interface ToolSkillSupport {
+  id: string;
+  label: string;
+  path: string;
+  verdict: 'linked' | 'native' | 'link-broken' | 'not-installed';
+  detail: string;
+}
+
+export interface SkillsOverviewPayload {
+  ok: true;
+  device: string;
+  workstations: string[];
+  skillsRoot: string;
+  skills: SkillEntry[];
+  toolLinks: ToolSkillSupport[];
+}
+
+export async function fetchSkillsOverview(device?: string): Promise<SkillsOverviewPayload> {
+  const path = device ? `/api/agents-sync/skills?device=${encodeURIComponent(device)}` : '/api/agents-sync/skills';
+  const payload = (await getJson(path)) as ({ ok?: boolean; error?: string; fix?: string } & Partial<SkillsOverviewPayload>) | null;
+  if (!payload || payload.ok !== true || !Array.isArray(payload.skills)) {
+    throw new RequestError(
+      payload?.error ?? 'could not read skills overview',
+      payload?.fix ?? `GET ${apiUrl(path)} did not return skills[]`,
+    );
+  }
+  return payload as SkillsOverviewPayload;
+}
+
+export async function fetchSkillContent(name: string, device?: string): Promise<{ ok: true; name: string; path: string; content: string; bytes: number }> {
+  const q = device ? `?device=${encodeURIComponent(device)}` : '';
+  const path = `/api/agents-sync/skills/${encodeURIComponent(name)}${q}`;
+  const payload = (await getJson(path)) as ({ ok?: boolean; error?: string; fix?: string; name?: string; path?: string; content?: string; bytes?: number }) | null;
+  if (!payload || payload.ok !== true || typeof payload.content !== 'string') {
+    throw new RequestError(payload?.error ?? `could not read skill '${name}'`, payload?.fix ?? `GET ${apiUrl(path)} failed`);
+  }
+  return payload as { ok: true; name: string; path: string; content: string; bytes: number };
+}
+
+export async function saveSkillAndSync(name: string, content: string): Promise<AgentsSyncSavePayload> {
+  const url = apiUrl('/api/agents-sync/skills/save');
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ name, content }),
+    });
+  } catch (err) {
+    throw new RequestError('could not reach the monitor api to save skill', (err as Error).message);
+  }
+  const body = (await response.json().catch(() => null)) as ({ error?: string; fix?: string } & Partial<AgentsSyncSavePayload>) | null;
+  if (!response.ok || !body) {
+    throw new RequestError(body?.error ?? `monitor api answered HTTP ${response.status}`, body?.fix ?? `POST ${url} failed`);
+  }
+  return { ok: body.ok === true, detail: body.detail ?? 'saved & synced', output: body.output, results: body.results };
+}
+
+export async function installSkillFromSource(source: string): Promise<AgentsSyncSavePayload> {
+  const url = apiUrl('/api/agents-sync/skills/install');
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ source }),
+    });
+  } catch (err) {
+    throw new RequestError('could not reach the monitor api to install skill', (err as Error).message);
+  }
+  const body = (await response.json().catch(() => null)) as ({ error?: string; fix?: string } & Partial<AgentsSyncSavePayload>) | null;
+  if (!response.ok || !body) {
+    throw new RequestError(body?.error ?? `monitor api answered HTTP ${response.status}`, body?.fix ?? `POST ${url} failed`);
+  }
+  return { ok: body.ok === true, detail: body.detail ?? 'installed & synced', output: body.output, results: body.results };
 }
 
 export interface AgentsSyncRunPayload {

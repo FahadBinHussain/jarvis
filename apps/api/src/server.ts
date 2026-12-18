@@ -155,6 +155,17 @@ import { mountVaultApprovalRoutes } from './vault-approvals.js';
 import { PatchError, readPatches } from './patches.js';
 import { readSessions, deleteSession, resumeSession, startSession, SessionsError } from './sessions.js';
 import { AgentsSyncError, loadAgentsSyncConfig, readAgentsSync, runAgentsSync } from './agents-sync.js';
+import {
+  installRemoteSkillFromSource,
+  listOnlineWorkstations,
+  readRemoteAgentsMdContent,
+  readRemoteAgentsSync,
+  readRemoteSkillContent,
+  readRemoteSkillsOverview,
+  runRemoteAgentsSync,
+  writeAndSyncRemoteAgentsMd,
+  writeAndSyncRemoteSkill,
+} from './agents-sync-remote.js';
 import { loadGithubProjectConfig, readGithubProject } from './github.js';
 import { DatabasesError, readNeon, readSupabase } from './databases.js';
 import { DeploymentsError, readRender, readVercel, startDeploymentsKeeper } from './deployments.js';
@@ -1038,24 +1049,251 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
 
   // the agents.md sync: one source file copied into every harness that reads
-  // rules. the tab shows a row per copy and the verdict is re-derived from the
-  // files themselves, so it stays right even when the watcher is dead. the
-  // run route is the button that re-syncs once -- it drives the real script and
-  // leaves out the one target that would open a browser window. it writes files
-  // on this machine, so it is POST-only and same-origin like the other gates.
+  // rules, plus ~/.agents/skills synced across tools and online workstations.
+  // when SECTION_AGENTS_MD_SOURCE is not set locally (e.g. Render), routes
+  // operate directly on online Tailnet workstations via SSH.
   if (path === '/api/agents-sync') {
     if (method === 'GET') {
+      const requestedDevice = url.searchParams.get('device')?.trim() || '';
       try {
-        // the payload already carries ok:true -- spreading another one over it
-        // would be the kind of silent overwrite that hides a shape change.
-        json(res, 200, await readAgentsSync(loadAgentsSyncConfig()));
+        if (!requestedDevice) {
+          try {
+            const report = await readAgentsSync(loadAgentsSyncConfig());
+            json(res, 200, report);
+            return;
+          } catch (localErr) {
+            if (!(localErr instanceof AgentsSyncError)) throw localErr;
+          }
+        }
+        const devs = await listOnlineWorkstations();
+        const target = requestedDevice
+          ? devs.find((d) => d.id === requestedDevice || d.name.toLowerCase() === requestedDevice.toLowerCase())
+          : devs[0];
+        if (!target) {
+          json(res, 502, {
+            ok: false,
+            error: requestedDevice
+              ? `workstation '${requestedDevice}' is offline or not found`
+              : 'no online Tailnet workstation found for agents-sync',
+            fix: 'turn on a Tailnet workstation with SSH running (or set SECTION_AGENTS_MD_SOURCE locally)',
+          });
+          return;
+        }
+        const remote = await readRemoteAgentsSync(target);
+        json(res, 200, { ...remote, workstations: devs.map((d) => d.name) });
       } catch (err) {
-        if (!(err instanceof AgentsSyncError)) throw err;
-        json(res, 502, { ok: false, error: err.message, fix: err.hint });
+        if (err instanceof AgentsSyncError) {
+          json(res, 502, { ok: false, error: err.message, fix: err.hint });
+          return;
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        json(res, 502, { ok: false, error: msg, fix: 'check Tailnet SSH connectivity to an online workstation' });
       }
       return;
     }
     json(res, 405, { ok: false, error: 'the sync state is GET only', fix: `send GET ${path}` });
+    return;
+  }
+
+  if (path === '/api/agents-sync/content') {
+    if (method === 'GET') {
+      const requestedDevice = url.searchParams.get('device')?.trim() || '';
+      try {
+        const devs = await listOnlineWorkstations();
+        const target = requestedDevice
+          ? devs.find((d) => d.id === requestedDevice || d.name.toLowerCase() === requestedDevice.toLowerCase())
+          : devs[0];
+        if (!target) {
+          json(res, 502, {
+            ok: false,
+            error: requestedDevice
+              ? `workstation '${requestedDevice}' is offline or not found`
+              : 'no online Tailnet workstation found',
+            fix: 'turn on a Tailnet workstation with SSH running',
+          });
+          return;
+        }
+        const payload = await readRemoteAgentsMdContent(target);
+        json(res, 200, payload);
+      } catch (err) {
+        if (err instanceof AgentsSyncError) {
+          json(res, 502, { ok: false, error: err.message, fix: err.hint });
+          return;
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        json(res, 502, { ok: false, error: msg, fix: 'check Tailnet SSH connectivity to an online workstation' });
+      }
+      return;
+    }
+    json(res, 405, { ok: false, error: 'reading AGENTS.md content is GET only', fix: `send GET ${path}` });
+    return;
+  }
+
+  if (path === '/api/agents-sync/save') {
+    if (requirePost(req, res, '/api/agents-sync/save', 'saving and syncing AGENTS.md')) return;
+    if (rejectForeignOrigin(req, res, 'save and sync AGENTS.md')) return;
+    try {
+      const buf = await readBody(req);
+      const raw = (buf ? buf.toString('utf8') : '').trim();
+      const parsed = (raw ? JSON.parse(raw) : {}) as { content?: unknown; includeMuse?: unknown };
+      if (typeof parsed.content !== 'string') {
+        json(res, 400, { ok: false, error: 'missing string field "content"', fix: 'send JSON { content, includeMuse? }' });
+        return;
+      }
+      const devs = await listOnlineWorkstations();
+      if (devs.length === 0) {
+        json(res, 502, {
+          ok: false,
+          error: 'no online Tailnet workstation found to save AGENTS.md',
+          fix: 'turn on at least one Tailnet workstation with SSH running',
+        });
+        return;
+      }
+      const result = await writeAndSyncRemoteAgentsMd(devs, parsed.content, Boolean(parsed.includeMuse));
+      json(res, result.ok ? 200 : 502, result);
+    } catch (err) {
+      if (err instanceof AgentsSyncError) {
+        json(res, 502, { ok: false, error: err.message, fix: err.hint });
+        return;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      json(res, 502, { ok: false, error: msg, fix: 'check Tailnet SSH connectivity and disk permissions' });
+    }
+    return;
+  }
+
+  if (path === '/api/agents-sync/skills') {
+    if (method === 'GET') {
+      const requestedDevice = url.searchParams.get('device')?.trim() || '';
+      try {
+        const devs = await listOnlineWorkstations();
+        const target = requestedDevice
+          ? devs.find((d) => d.id === requestedDevice || d.name.toLowerCase() === requestedDevice.toLowerCase())
+          : devs[0];
+        if (!target) {
+          json(res, 502, {
+            ok: false,
+            error: requestedDevice
+              ? `workstation '${requestedDevice}' is offline or not found`
+              : 'no online Tailnet workstation found',
+            fix: 'turn on a Tailnet workstation with SSH running',
+          });
+          return;
+        }
+        const overview = await readRemoteSkillsOverview(target, devs.map((d) => d.name));
+        json(res, 200, overview);
+      } catch (err) {
+        if (err instanceof AgentsSyncError) {
+          json(res, 502, { ok: false, error: err.message, fix: err.hint });
+          return;
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        json(res, 502, { ok: false, error: msg, fix: 'check Tailnet SSH connectivity to an online workstation' });
+      }
+      return;
+    }
+    json(res, 405, { ok: false, error: 'reading skills overview is GET only', fix: `send GET ${path}` });
+    return;
+  }
+
+  if (path === '/api/agents-sync/skills/save') {
+    if (requirePost(req, res, '/api/agents-sync/skills/save', 'saving and syncing a skill')) return;
+    if (rejectForeignOrigin(req, res, 'save and sync a skill')) return;
+    try {
+      const buf = await readBody(req);
+      const raw = (buf ? buf.toString('utf8') : '').trim();
+      const parsed = (raw ? JSON.parse(raw) : {}) as { name?: unknown; content?: unknown };
+      if (typeof parsed.name !== 'string' || typeof parsed.content !== 'string') {
+        json(res, 400, { ok: false, error: 'missing "name" or "content" string', fix: 'send JSON { name, content }' });
+        return;
+      }
+      const devs = await listOnlineWorkstations();
+      if (devs.length === 0) {
+        json(res, 502, {
+          ok: false,
+          error: 'no online Tailnet workstation found to save skill',
+          fix: 'turn on at least one Tailnet workstation with SSH running',
+        });
+        return;
+      }
+      const result = await writeAndSyncRemoteSkill(devs, parsed.name, parsed.content);
+      json(res, result.ok ? 200 : 502, result);
+    } catch (err) {
+      if (err instanceof AgentsSyncError) {
+        json(res, 502, { ok: false, error: err.message, fix: err.hint });
+        return;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      json(res, 502, { ok: false, error: msg, fix: 'check skill name and Tailnet SSH connectivity' });
+    }
+    return;
+  }
+
+  if (path === '/api/agents-sync/skills/install') {
+    if (requirePost(req, res, '/api/agents-sync/skills/install', 'installing a skill')) return;
+    if (rejectForeignOrigin(req, res, 'install a skill')) return;
+    try {
+      const buf = await readBody(req);
+      const raw = (buf ? buf.toString('utf8') : '').trim();
+      const parsed = (raw ? JSON.parse(raw) : {}) as { source?: unknown };
+      if (typeof parsed.source !== 'string' || !parsed.source.trim()) {
+        json(res, 400, { ok: false, error: 'missing "source" string', fix: 'send JSON { source }' });
+        return;
+      }
+      const devs = await listOnlineWorkstations();
+      if (devs.length === 0) {
+        json(res, 502, {
+          ok: false,
+          error: 'no online Tailnet workstation found to install skill',
+          fix: 'turn on at least one Tailnet workstation with SSH running',
+        });
+        return;
+      }
+      const result = await installRemoteSkillFromSource(devs, parsed.source);
+      json(res, result.ok ? 200 : 502, result);
+    } catch (err) {
+      if (err instanceof AgentsSyncError) {
+        json(res, 502, { ok: false, error: err.message, fix: err.hint });
+        return;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      json(res, 502, { ok: false, error: msg, fix: 'check skill source URL/repo and Tailnet SSH connectivity' });
+    }
+    return;
+  }
+
+  if (path.startsWith('/api/agents-sync/skills/')) {
+    if (method === 'GET') {
+      const skillName = decodeURIComponent(path.slice('/api/agents-sync/skills/'.length));
+      const requestedDevice = url.searchParams.get('device')?.trim() || '';
+      try {
+        const devs = await listOnlineWorkstations();
+        const target = requestedDevice
+          ? devs.find((d) => d.id === requestedDevice || d.name.toLowerCase() === requestedDevice.toLowerCase())
+          : devs[0];
+        if (!target) {
+          json(res, 502, {
+            ok: false,
+            error: requestedDevice
+              ? `workstation '${requestedDevice}' is offline or not found`
+              : 'no online Tailnet workstation found',
+            fix: 'turn on a Tailnet workstation with SSH running',
+          });
+          return;
+        }
+        const payload = await readRemoteSkillContent(target, skillName);
+        json(res, 200, payload);
+      } catch (err) {
+        if (err instanceof AgentsSyncError) {
+          json(res, 502, { ok: false, error: err.message, fix: err.hint });
+          return;
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        json(res, 502, { ok: false, error: msg, fix: 'check skill name and Tailnet SSH connectivity' });
+      }
+      return;
+    }
+    json(res, 405, { ok: false, error: 'reading a skill is GET only', fix: `send GET ${path}` });
     return;
   }
 
@@ -1066,11 +1304,31 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       // the body is optional. it asks for the one target that drives a real
       // browser tab, and the panel only sends it after the user said yes.
       const includeMuse = await readIncludeMuse(req);
-      const run = await runAgentsSync(loadAgentsSyncConfig(), { includeMuse });
+      try {
+        const run = await runAgentsSync(loadAgentsSyncConfig(), { includeMuse });
+        json(res, run.ok ? 200 : 502, run);
+        return;
+      } catch (localErr) {
+        if (!(localErr instanceof AgentsSyncError)) throw localErr;
+      }
+      const devs = await listOnlineWorkstations();
+      if (devs.length === 0) {
+        json(res, 502, {
+          ok: false,
+          error: 'no online Tailnet workstation found to run agents-sync',
+          fix: 'turn on at least one Tailnet workstation with SSH running',
+        });
+        return;
+      }
+      const run = await runRemoteAgentsSync(devs, includeMuse);
       json(res, run.ok ? 200 : 502, run);
     } catch (err) {
-      if (!(err instanceof AgentsSyncError)) throw err;
-      json(res, 502, { ok: false, error: err.message, fix: err.hint });
+      if (err instanceof AgentsSyncError) {
+        json(res, 502, { ok: false, error: err.message, fix: err.hint });
+        return;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      json(res, 502, { ok: false, error: msg, fix: 'check Tailnet SSH connectivity to an online workstation' });
     }
     return;
   }

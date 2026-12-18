@@ -23,6 +23,7 @@ import { probeChecklistsHealth } from './checklists.js';
 import { probeDevicesHealth } from './devices.js';
 import { engineFetch } from './engine.js';
 import { AgentsSyncError, loadAgentsSyncConfig, readAgentsSync } from './agents-sync.js';
+import { listOnlineWorkstations, readRemoteAgentsSync } from './agents-sync-remote.js';
 import { githubProjectDetail, loadGithubProjectConfig, readGithubProject } from './github.js';
 import {
   DatabasesError,
@@ -862,15 +863,38 @@ async function readSessionsStatus(): Promise<StatusReport> {
 // a copy that is stale is a fault, because that harness is running old rules.
 
 async function readAgentsSyncStatus(): Promise<StatusReport> {
+  let report: Awaited<ReturnType<typeof readAgentsSync>>;
+  let deviceNote = '';
   try {
     const cfg = loadAgentsSyncConfig();
-    const report = await readAgentsSync(cfg);
+    report = await readAgentsSync(cfg);
+  } catch (err) {
+    if (!(err instanceof AgentsSyncError)) throw err;
+    try {
+      const devs = await listOnlineWorkstations();
+      const dev = devs[0];
+      if (!dev) {
+        return { up: false, detail: `agents-md: ${err.message} -- ${err.hint} (no online Tailnet workstation found)` };
+      }
+      const remote = await readRemoteAgentsSync(dev);
+      report = remote;
+      deviceNote = ` via ${remote.device}`;
+    } catch (remoteErr) {
+      if (remoteErr instanceof AgentsSyncError) {
+        return { up: false, detail: `agents-md: ${remoteErr.message} -- ${remoteErr.hint}` };
+      }
+      const msg = remoteErr instanceof Error ? remoteErr.message : String(remoteErr);
+      return { up: false, detail: `agents-md: ${msg}` };
+    }
+  }
+
+  try {
     const { summary, source, watcher } = report;
 
     if ('error' in source) {
       return {
         up: false,
-        detail: `agents-md: ${source.error}. nothing can be compared until the source is back`,
+        detail: `agents-md${deviceNote}: ${source.error}. nothing can be compared until the source is back`,
       };
     }
 
@@ -892,7 +916,7 @@ async function readAgentsSyncStatus(): Promise<StatusReport> {
     return {
       up: summary.attention === 0,
       detail:
-        `agents-md: ${parts.join(', ')}` +
+        `agents-md${deviceNote}: ${parts.join(', ')}` +
         (broken.length ? `. NEEDS ATTENTION: ${broken.map((t) => `${t.label} (${t.verdict})`).join(', ')}` : ''),
       pending: summary.attention,
     };
