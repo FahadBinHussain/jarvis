@@ -85,7 +85,7 @@ test('outlook: expiring subscription is renewed, not recreated', async () => {
     },
   ]);
   await subs.ensureAll();
-  assert.ok(calls.some((c) => c.method === 'PATCH' && c.path === '/me/subscriptions/sub-old'));
+  assert.ok(calls.some((c) => c.method === 'PATCH' && c.path === '/subscriptions/sub-old'));
   assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
 });
 

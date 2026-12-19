@@ -112,7 +112,7 @@ export class OutlookSubscriptions {
       const existing = await this.deps.graphCall<{ value?: GraphSubscription[] }>(
         email,
         'GET',
-        '/me/subscriptions',
+        '/subscriptions',
       );
       const mine = (existing.value ?? []).find(
         (s) => s.notificationUrl === url && (s.resource ?? '').toLowerCase().includes('messages'),
@@ -128,7 +128,7 @@ export class OutlookSubscriptions {
         const renewed = await this.deps.graphCall<GraphSubscription>(
           email,
           'PATCH',
-          `/me/subscriptions/${mine.id}`,
+          `/subscriptions/${mine.id}`,
           { expirationDateTime: expiry },
         );
         entry.expiration = renewed.expirationDateTime ?? expiry;
@@ -136,7 +136,7 @@ export class OutlookSubscriptions {
         console.log(`[outlook-webhook] ${email}: subscription renewed until ${entry.expiration}`);
         return;
       }
-      const created = await this.deps.graphCall<GraphSubscription>(email, 'POST', '/me/subscriptions', {
+      const created = await this.deps.graphCall<GraphSubscription>(email, 'POST', '/subscriptions', {
         changeType: 'created,updated,deleted',
         notificationUrl: url,
         resource: 'me/messages',
