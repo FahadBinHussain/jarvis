@@ -65,13 +65,14 @@ export async function mountEnginePassthroughRoutes(
   // caller already proved MONITOR_API_TOKEN or a session.
   const isSyncTrigger =
     method === 'POST' && (path === '/api/proton/sync' || path === '/api/yahoo/sync');
-  if (!isHealth && !isPubsub && !isOutlookWebhook && !isSyncTrigger) return false;
+  const isInstantStatus = method === 'GET' && path === '/api/instant/status';
+  if (!isHealth && !isPubsub && !isOutlookWebhook && !isSyncTrigger && !isInstantStatus) return false;
 
   let base: string;
   let secret: string | null = null;
   try {
     base = engineBase().replace(/\/+$/, '');
-    if (isSyncTrigger) secret = engineSecret();
+    if (isSyncTrigger || isInstantStatus) secret = engineSecret();
   } catch (err) {
     if (err instanceof EngineConfigError) {
       json(res, 502, {
@@ -92,7 +93,7 @@ export async function mountEnginePassthroughRoutes(
         ? `${base}/outlook-webhook${url.search}`
         : `${base}${path}`;
   const headers = requestHeaders(req);
-  if (isSyncTrigger) {
+  if (isSyncTrigger || isInstantStatus) {
     // swap the caller's monitor credential for the engine's own.
     // requestHeaders already strips authorization + cookie.
     headers['authorization'] = `Bearer ${secret}`;
