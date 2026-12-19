@@ -92,16 +92,17 @@ export class YahooCredentialsMissingError extends Error {
   }
 }
 
-function defaultCreateClient(email: string, appPassword: string): ImapFlow {
+function defaultCreateClient(email: string, appPassword: string, idle = false): ImapFlow {
   return new ImapFlow({
     host: YAHOO_IMAP_HOST,
     port: YAHOO_IMAP_PORT,
     secure: true,
     auth: { user: email, pass: appPassword },
     logger: false,
-    // a short-lived sync run never idles: no IDLE, no polling
-    // fallback, nothing to wake up after the logout.
-    disableAutoIdle: true,
+    // a short-lived sync run never idles. the instant path
+    // (src/instant.ts) passes idle=true: auto-idle stays on and the
+    // 'exists' event is the new-mail push.
+    disableAutoIdle: !idle,
   });
 }
 
@@ -178,6 +179,14 @@ export class YahooImap {
         target: yahooCredentials.accountEmail,
         set: { passwordEnc: enc, updatedAt: new Date() },
       });
+  }
+
+  /** a persistent IDLE client for the instant path (src/instant.ts).
+   *  separate from the sync run's short-lived client on purpose: the
+   *  sync connection opens and closes per run, this one stays open
+   *  and only listens. */
+  createIdleClient(email: string, appPassword: string): ImapFlow {
+    return defaultCreateClient(email, appPassword, true);
   }
 
   /** load one account's stored credentials, password decrypted. Null

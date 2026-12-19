@@ -59,6 +59,12 @@ export interface EngineConfig {
    *  sidecar.ts). PROTON_CLI_BIN overrides the PATH lookup; the
    *  docker image pins it at /usr/local/bin/proton. */
   protonBin: string;
+  /** instant mail (src/instant.ts). all optional with working
+   *  defaults, because the live service env cannot be assumed to
+   *  carry new vars on the deploy that introduces them. */
+  outlookWebhookUrl?: string;
+  yahooIdleEnabled?: boolean;
+  protonFastPollMs?: number;
 }
 
 function required(name: string): string {
@@ -121,6 +127,17 @@ export function loadConfig(): EngineConfig {
     msTenant: (process.env['MS_TENANT'] ?? '').trim() || 'common',
     msRedirectUri: optional('MS_REDIRECT_URI'),
     protonBin: (process.env['PROTON_CLI_BIN'] ?? '').trim() || 'proton',
+    outlookWebhookUrl: optional('OUTLOOK_WEBHOOK_URL') ?? undefined,
+    yahooIdleEnabled: (process.env['YAHOO_IDLE'] ?? '').trim() !== '0',
+    protonFastPollMs: (() => {
+      const raw = (process.env['PROTON_FAST_POLL_MS'] ?? '').trim();
+      if (raw === '') return undefined;
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 0) {
+        throw new Error(`engine config: PROTON_FAST_POLL_MS must be a non-negative integer, got "${raw}"`);
+      }
+      return n;
+    })(),
   };
 }
 

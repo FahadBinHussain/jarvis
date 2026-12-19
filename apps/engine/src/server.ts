@@ -13,6 +13,9 @@
  *                         on refusal / missing code / exchange failure)
  *   GET  /oauth/ms/callback  the same, for a microsoft (outlook) grant
  *   POST /pubsub          gmail push notifications land here (own token)
+ *   POST /outlook-webhook microsoft graph change notifications (clientState
+ *                         verified in src/instant.ts; validation handshake
+ *                         echoes the token)
  *   --- everything below needs Authorization: Bearer (see auth.ts) ---
  *   GET  /api/accounts    enrolled accounts + sync/watch state
  *   GET  /api/mail        unified list from the DB mirror (zero quota)
@@ -130,6 +133,7 @@ import {
 } from './vault-login.js';
 import { validateYahooCredentialsBody, validateYahooSeedBody } from './yahoo-envelope.js';
 import { YahooImap } from './yahoo-imap.js';
+import { createInstantManager, type InstantManager } from './instant.js';
 
 const FOLDERS: Record<string, string | null> = { inbox: 'INBOX', spam: 'SPAM', trash: 'TRASH', all: null };
 
@@ -188,6 +192,12 @@ interface EngineDeps {
    *  only so tests can pass a fake; main() always leaves it unset
    *  and buildApp builds the real hash+scope verifier from `db`. */
   verifyDeviceKey?: DeviceKeyVerifier;
+  /** instant mail (src/instant.ts): outlook subscriptions + yahoo
+   *  IDLE + proton fast poll. Optional only for tests; main() always
+   *  passes it and starts the loops. the webhook route 503s loudly
+   *  without it -- a notification must never read as accepted when
+   *  nothing will sync. */
+  instant?: InstantManager | null;
 }
 
 /** where enrollment success lands: the shell's main page, with the
@@ -274,7 +284,7 @@ export async function loadAccountGrant(
   return { refreshToken: decryptToken(acct.refreshTokenEnc, key), msClientId: acct.msClientId };
 }
 
-export function buildApp({ cfg, db, sync, graph, proton, yahoo, vaultStore, vaultLoginStore, verifyDeviceKey }: EngineDeps): Hono {
+export function buildApp({ cfg, db, sync, graph, proton, yahoo, vaultStore, vaultLoginStore, verifyDeviceKey, instant }: EngineDeps): Hono {
   const app = new Hono();
   const vault = vaultStore ?? new DrizzleVaultUnlockStore(db);
   const vaultLogin = vaultLoginStore ?? new DrizzleVaultLoginStore(db);
@@ -455,6 +465,21 @@ export function buildApp({ cfg, db, sync, graph, proton, yahoo, vaultStore, vaul
     sync.notePush(email);
     void sync.syncAccount(email, 'push');
     return c.json({ ok: true });
+  });
+
+  // microsoft graph change notifications (src/instant.ts). public
+  // like /pubsub -- graph cannot send our bearer; the clientState on
+  // every notification is verified in the manager. the validation
+  // handshake echoes the token as text/plain within graph's window.
+  app.post('/outlook-webhook', async (c) => {
+    const validationToken = c.req.query('validationToken');
+    if (validationToken) return c.text(validationToken, 200, { 'content-type': 'text/plain' });
+    if (!instant) {
+      return c.json({ ok: false, error: 'instant mail is not configured in this engine build -- outlook notifications cannot sync' }, 503);
+    }
+    const body = await c.req.json().catch(() => null);
+    const out = instant.outlook.handleNotification(body);
+    return c.json({ ok: true, ...out }, 202);
   });
 
   const authed = new Hono();
@@ -1235,6 +1260,11 @@ export function buildApp({ cfg, db, sync, graph, proton, yahoo, vaultStore, vaul
     }
   });
 
+  authed.get('/api/instant/status', (c) => {
+    if (!instant) return c.json({ ok: false, error: 'instant mail is not configured in this engine build' }, 503);
+    return c.json({ ok: true, instant: instant.status() });
+  });
+
   authed.get('/metrics', (c) => {
     return c.text(renderMetrics(), 200, { 'content-type': 'text/plain; version=0.0.4; charset=utf-8' });
   });
@@ -1424,7 +1454,7 @@ export function buildApp({ cfg, db, sync, graph, proton, yahoo, vaultStore, vaul
     c.json(
       {
         error: 'no such route',
-        routes: ['GET /health', 'GET /enroll', 'GET /oauth/callback', 'POST /pubsub', 'GET /api/accounts', 'GET /api/mail', 'GET /api/message', 'GET /api/thread', 'GET /enroll/microsoft', 'GET /oauth/ms/callback', 'POST /api/send', 'POST /api/modify', 'POST /api/trash', 'POST /api/untrash', 'POST /api/unsubscribe', 'POST /api/sync', 'POST /api/proton/ingest', 'POST /api/proton/seed', 'POST /api/proton/sync', 'POST /api/proton/sessions', 'POST /api/yahoo/seed', 'POST /api/yahoo/credentials', 'POST /api/yahoo/sync', 'POST /api/outlook/import', 'GET /metrics', 'POST /api/apikeys/verify', 'POST /api/apikeys', 'GET /api/apikeys', 'POST /api/apikeys/:keyId/revoke', 'POST /api/vault/unlock-requests', 'GET /api/vault/unlock-requests', 'GET /api/vault/unlock-requests/:sid', 'POST /api/vault/unlock-requests/:sid/ciphertext', 'GET /api/vault/unlock-requests/:sid/ciphertext', 'POST /api/vault/unlock-requests/:sid/deny', 'GET /api/vault/status', 'POST /api/vault/login-requests', 'GET /api/vault/login-requests', 'GET /api/vault/login-requests/:sid', 'POST /api/vault/login-requests/:sid/ciphertext', 'GET /api/vault/login-requests/:sid/ciphertext', 'POST /api/vault/login-requests/:sid/deny', 'GET /api/vault/login-status'],
+        routes: ['GET /health', 'GET /enroll', 'GET /oauth/callback', 'POST /pubsub', 'POST /outlook-webhook', 'GET /api/accounts', 'GET /api/instant/status', 'GET /api/mail', 'GET /api/message', 'GET /api/thread', 'GET /enroll/microsoft', 'GET /oauth/ms/callback', 'POST /api/send', 'POST /api/modify', 'POST /api/trash', 'POST /api/untrash', 'POST /api/unsubscribe', 'POST /api/sync', 'POST /api/proton/ingest', 'POST /api/proton/seed', 'POST /api/proton/sync', 'POST /api/proton/sessions', 'POST /api/yahoo/seed', 'POST /api/yahoo/credentials', 'POST /api/yahoo/sync', 'POST /api/outlook/import', 'GET /metrics', 'POST /api/apikeys/verify', 'POST /api/apikeys', 'GET /api/apikeys', 'POST /api/apikeys/:keyId/revoke', 'POST /api/vault/unlock-requests', 'GET /api/vault/unlock-requests', 'GET /api/vault/unlock-requests/:sid', 'POST /api/vault/unlock-requests/:sid/ciphertext', 'GET /api/vault/unlock-requests/:sid/ciphertext', 'POST /api/vault/unlock-requests/:sid/deny', 'GET /api/vault/status', 'POST /api/vault/login-requests', 'GET /api/vault/login-requests', 'GET /api/vault/login-requests/:sid', 'POST /api/vault/login-requests/:sid/ciphertext', 'GET /api/vault/login-requests/:sid/ciphertext', 'POST /api/vault/login-requests/:sid/deny', 'GET /api/vault/login-status'],
       },
       404,
     ),
@@ -1462,7 +1492,8 @@ async function main(): Promise<void> {
   const yahoo = new YahooImap({ cfg, db, sync });
   const vaultStore = new DrizzleVaultUnlockStore(db);
   const vaultLoginStore = new DrizzleVaultLoginStore(db);
-  const app = buildApp({ cfg, db, sync, graph, proton, yahoo, vaultStore, vaultLoginStore });
+  const instant = createInstantManager({ cfg, db, sync, graph, proton, yahoo });
+  const app = buildApp({ cfg, db, sync, graph, proton, yahoo, vaultStore, vaultLoginStore, instant });
 
   serve({ fetch: app.fetch, port: cfg.port }, (info) => {
     console.log(`[engine] listening on :${info.port} -- enroll accounts at /enroll`);
@@ -1471,6 +1502,7 @@ async function main(): Promise<void> {
   // catch-up sweep: heals pushes missed while the host slept (the render
   // free tier spins down) and renews watches before they lapse. the first
   // run is immediate so a cold start converges the mirror right away.
+  instant.start();
   void sync.sweep('boot');
   const timer = setInterval(() => void sync.sweep('catchup'), cfg.catchupIntervalMs);
   timer.unref();
@@ -1493,6 +1525,7 @@ async function main(): Promise<void> {
   vaultTimer.unref();
 
   const shutdown = () => {
+    instant.stop();
     clearInterval(timer);
     clearInterval(vaultTimer);
     void pool.end().finally(() => process.exit(0));
