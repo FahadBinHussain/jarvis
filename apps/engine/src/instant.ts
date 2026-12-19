@@ -415,7 +415,11 @@ export function createInstantManager(deps: {
       return rows.map((r) => r.email);
     },
     graphCall: (email, method, path, body) => graph.call(email, 'graph.subscriptions', method, path, body),
-    syncAccount: (email, reason) => sync.syncAccount(email, reason, { outlookFolders: 'inbox' }),
+    // all folders, not just inbox: a notification fires for junk
+    // arrivals too, and an inbox-only delta would leave that mail
+    // waiting for the 30-minute full sweep -- measured live
+    // 2026-12-19, test mail junked and invisible until then.
+    syncAccount: (email, reason) => sync.syncAccount(email, reason, { outlookFolders: 'all' }),
   });
   const yahooIdle = new YahooIdle({
     listSeededAccounts: async () => {
