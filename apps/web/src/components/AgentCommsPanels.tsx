@@ -27,6 +27,7 @@ import {
   type TeammateTransport,
 } from '../api';
 import Notice from './Notice';
+import { renderSectionIcon } from './icons';
 
 export function AnnouncementsSubtab(): ReactNode {
   const [data, setData] = useState<AnnouncementsPayload | null>(null);
@@ -531,8 +532,10 @@ export function AgentChatSubtab(): ReactNode {
                         : 'border-zinc-700/60 hover:bg-zinc-800/50 opacity-80'
                     }`}
                   >
-                    <span className="opacity-60 mr-1">[{p.badge}]</span>
-                    {p.label}
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex w-4 h-4 items-center justify-center">{renderSectionIcon(p.kind)}</span>
+                      <span>{p.label}</span>
+                    </span>
                   </button>
                 ))}
               </div>

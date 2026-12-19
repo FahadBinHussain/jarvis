@@ -414,26 +414,27 @@ export function PointsSparkleIcon(): ReactNode {
 }
 
 export function CursorIcon(): ReactNode {
-  return (
-    <svg viewBox="0 0 24 24" className="ico ico-cursor" aria-hidden="true">
-      <polygon points="12,2.2 19.8,6.8 12,11.2 4.2,6.8" className="ico-cursor-top" />
-      <polygon points="4.2,6.8 12,11.2 12,20.8 4.2,16.2" className="ico-cursor-left" />
-      <polygon points="12,11.2 19.8,6.8 19.8,16.2 12,20.8" className="ico-cursor-right" />
-      <circle cx="12" cy="11.2" r="1.6" className="ico-cursor-core" />
-      <circle cx="12" cy="2.2" r="1.2" className="ico-spark-dot ico-cursor-spark" />
-    </svg>
-  );
+  return <RealBrandIcon src="/icons/cursor.svg" />;
 }
 
 export function KiroIcon(): ReactNode {
-  return (
-    <svg viewBox="0 0 24 24" className="ico ico-kiro" aria-hidden="true">
-      <circle cx="12" cy="12" r="8.8" className="ico-ring" />
-      <polygon points="12,4.8 14.6,12 12,19.2 9.4,12" className="ico-kiro-needle" />
-      <circle cx="12" cy="12" r="1.8" className="ico-kiro-center" />
-      <circle cx="12" cy="4.8" r="1.2" className="ico-spark-dot" />
-    </svg>
-  );
+  return <RealBrandIcon src="/icons/kiro.svg" />;
+}
+
+export function ClaudeIcon(): ReactNode {
+  return <RealBrandIcon src="/icons/claude.svg" />;
+}
+
+export function CodexIcon(): ReactNode {
+  return <RealBrandIcon src="/icons/codex.svg" />;
+}
+
+export function OpencodeIcon(): ReactNode {
+  return <RealBrandIcon src="/icons/opencode.svg" />;
+}
+
+export function SheetsIcon(): ReactNode {
+  return <RealBrandIcon src="/icons/google-sheets.svg" />;
 }
 
 /** qoder subtab: real icon extracted from Qoder.exe. */
@@ -564,8 +565,61 @@ export function RenderIcon(): ReactNode {
   );
 }
 
+export function AnnouncementsIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 24 24" className="ico" aria-hidden="true">
+      <path d="M4 11.5v1a2 2 0 0 0 2 2h2.2l6.8 3.5V6L8.2 9.5H6a2 2 0 0 0-2 2z" className="ico-body" />
+      <path d="M18 9.2a4.5 4.5 0 0 1 0 5.6M20 7.2a7.5 7.5 0 0 1 0 9.6" className="ico-stroke" />
+    </svg>
+  );
+}
+
+export function AgentChatIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 24 24" className="ico" aria-hidden="true">
+      <path d="M4.5 5.5h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4.5 3v-3a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z" className="ico-body" />
+      <circle cx="9" cy="11.5" r="1.2" className="ico-spark-dot" />
+      <circle cx="12.5" cy="11.5" r="1.2" className="ico-spark-dot ico-delay" />
+      <circle cx="16" cy="11.5" r="1.2" className="ico-spark-dot ico-delay-2" />
+    </svg>
+  );
+}
+
+export function ChecklistsIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 24 24" className="ico" aria-hidden="true">
+      <rect x="4" y="3.5" width="16" height="17" rx="3" className="ico-body" />
+      <path d="M8 9l1.8 1.8 3.5-3.5M8 14.5l1.8 1.8 3.5-3.5M14.5 9.5h3M14.5 15h3" className="ico-stroke" />
+    </svg>
+  );
+}
+
+export function SessionsIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 24 24" className="ico" aria-hidden="true">
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" className="ico-body" />
+      <path d="M7.5 10l2.8 2.2-2.8 2.2M12 14.5h4.5" className="ico-stroke" />
+    </svg>
+  );
+}
+
+export function MnemoraIcon(): ReactNode {
+  return (
+    <svg viewBox="0 0 24 24" className="ico" aria-hidden="true">
+      <path d="M6.5 4.5h11a2 2 0 0 1 2 2v13l-7.5-3.8L4.5 19.5v-13a2 2 0 0 1 2-2z" className="ico-body" />
+      <circle cx="12" cy="10" r="1.6" className="ico-spark-dot" />
+    </svg>
+  );
+}
+
 const ICONS: Record<string, () => ReactNode> = {
   'birds-eye': BirdsEyeIcon,
+  dashboard: BirdsEyeIcon,
+  announcements: AnnouncementsIcon,
+  'agent-chat': AgentChatIcon,
+  accounts: AccountsPoolIcon,
+  'accounts-pool': AccountsPoolIcon,
+  devices: PhoneIcon,
   youtube: YoutubeIcon,
   proton: ProtonIcon,
   vault: VaultIcon,
@@ -573,9 +627,9 @@ const ICONS: Record<string, () => ReactNode> = {
   'databases-supabase': SupabaseIcon,
   'databases-neon': NeonIcon,
   deployments: DeploymentsIcon,
+  deploys: DeploymentsIcon,
   'deployments-vercel': VercelIcon,
   'deployments-render': RenderIcon,
-  'accounts-pool': AccountsPoolIcon,
   'minimax-code': MinimaxIcon,
   facebook: FacebookIcon,
   muse: MuseIcon,
@@ -584,10 +638,20 @@ const ICONS: Record<string, () => ReactNode> = {
   adcode: AdcodeIcon,
   trae: TraeIcon,
   antigravity: AntigravityIcon,
+  codex: CodexIcon,
+  claude: ClaudeIcon,
+  opencode: OpencodeIcon,
   mail: MailIcon,
+  mails: MailIcon,
   'mail-gmail': MailGmailIcon,
+  'mails-gmail': MailGmailIcon,
   'mail-outlook': MailOutlookIcon,
+  'mails-outlook': MailOutlookIcon,
+  'mails-overview': MailIcon,
+  'mails-pulse': BirdsEyeIcon,
+  'mails-apikeys': VaultIcon,
   aistudio: AiStudioIcon,
+  'google-ai-studio': AiStudioIcon,
   'aistudio-title': TitleIcon,
   'aistudio-game': GameIcon,
   'aistudio-date': DateIcon,
@@ -599,6 +663,11 @@ const ICONS: Record<string, () => ReactNode> = {
   'youtube-description': DescriptionIcon,
   patches: PatchesIcon,
   'agents-md': AgentsMdIcon,
+  agents: AgentsMdIcon,
+  checklists: ChecklistsIcon,
+  sheets: SheetsIcon,
+  sessions: SessionsIcon,
+  mnemora: MnemoraIcon,
   cursor: CursorIcon,
   kiro: KiroIcon,
   qoder: QoderIcon,
