@@ -422,6 +422,9 @@ export function isPublicPath(pathname: string): boolean {
   // pubsub token; /health carries no auth upstream. method-gated in the
   // mount (GET /health, POST /pubsub only); anything else falls through.
   if (pathname === '/health' || pathname === '/pubsub') return true;
+  // microsoft graph change notifications: graph cannot send our bearer;
+  // the engine verifies clientState itself (see engine-passthrough.ts).
+  if (pathname === '/outlook-webhook') return true;
   if (pathname === '/api/login' || pathname.startsWith('/api/login/')) return true;
   if (pathname === '/api/auth' || pathname.startsWith('/api/auth/')) return true;
   if (pathname === '/api/logout') return true;

@@ -108,13 +108,13 @@ function unauthenticatedSectionsReq(): IncomingMessage {
 // ---- public paths ----------------------------------------------------------
 
 test('public paths: health, login, auth, logout, session, and the shell', () => {
-  for (const p of ['/api/health', '/health', '/pubsub', '/api/login', '/api/login/google', '/api/auth/callback', '/api/logout', '/api/session', '/', '/index.html', '/assets/index-abc123.js']) {
+  for (const p of ['/api/health', '/health', '/pubsub', '/outlook-webhook', '/api/login', '/api/login/google', '/api/auth/callback', '/api/logout', '/api/session', '/', '/index.html', '/assets/index-abc123.js']) {
     assert.equal(isPublicPath(p), true, `${p} must be public`);
   }
 });
 
 test('gated paths: every data route and every embed', () => {
-  for (const p of ['/api/sections', '/api/vault/status', '/api/sections/x/logs', '/embed/youtube/', '/api/loginx', '/api/sessionx', '/other']) {
+  for (const p of ['/api/sections', '/api/proton/sync', '/api/yahoo/sync', '/api/vault/status', '/api/sections/x/logs', '/embed/youtube/', '/api/loginx', '/api/sessionx', '/other']) {
     assert.equal(isPublicPath(p), false, `${p} must be gated`);
   }
 });
@@ -366,6 +366,22 @@ test('engine passthrough: /health + /pubsub proxy to the engine, unauthenticated
       res.end(JSON.stringify({ ok: true, service: 'stub-engine' }));
       return;
     }
+    if (req.method === 'POST' && (url.pathname === '/api/proton/sync' || url.pathname === '/api/yahoo/sync')) {
+      if (req.headers.authorization !== 'Bearer test-engine-secret') {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'bad engine secret' }));
+        return;
+      }
+      res.writeHead(202, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, accepted: url.pathname }));
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/outlook-webhook') {
+      const vt = url.searchParams.get('validationToken');
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end(vt ?? 'notified');
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/pubsub') {
       const given = req.headers['x-pubsub-token'] ?? url.searchParams.get('token') ?? '';
       if (given !== 'test-pubsub-token') {
@@ -383,6 +399,7 @@ test('engine passthrough: /health + /pubsub proxy to the engine, unauthenticated
   await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
   const port = (stub.address() as { port: number }).port;
   process.env['ENGINE_BASE_URL'] = `http://127.0.0.1:${port}`;
+  process.env['ENGINE_SHARED_SECRET'] = 'test-engine-secret';
   try {
     // /health passes with no credential at all.
     const healthRes = mockRes();
@@ -421,6 +438,34 @@ test('engine passthrough: /health + /pubsub proxy to the engine, unauthenticated
     assert.equal(okRes.status(), 200);
     assert.match(okRes.body(), /acked/);
 
+    // sync triggers: the caller's monitor token is swapped for the
+    // engine secret -- the stub only accepts the engine secret, and
+    // the 202 passes through untouched.
+    for (const p of ['/api/proton/sync', '/api/yahoo/sync']) {
+      const syncRes = mockRes();
+      assert.equal(
+        await mountEnginePassthroughRoutes(
+          mockReq({ method: 'POST', url: p, headers: { authorization: 'Bearer test-api-token-that-is-long-enough' }, body: '{}' }),
+          syncRes.res,
+        ),
+        true,
+      );
+      assert.equal(syncRes.status(), 202, p);
+      assert.match(syncRes.body(), /accepted/);
+    }
+
+    // outlook webhook: validation handshake echoes verbatim.
+    const hookRes = mockRes();
+    assert.equal(
+      await mountEnginePassthroughRoutes(
+        mockReq({ method: 'POST', url: '/outlook-webhook?validationToken=abc123', body: '' }),
+        hookRes.res,
+      ),
+      true,
+    );
+    assert.equal(hookRes.status(), 200);
+    assert.equal(hookRes.body(), 'abc123');
+
     // anything else is not the mount's business.
     assert.equal(
       await mountEnginePassthroughRoutes(mockReq({ method: 'GET', url: '/api/sections' }), mockRes().res),
@@ -429,5 +474,6 @@ test('engine passthrough: /health + /pubsub proxy to the engine, unauthenticated
   } finally {
     await new Promise<void>((resolve) => stub.close(() => resolve()));
     delete process.env['ENGINE_BASE_URL'];
+    delete process.env['ENGINE_SHARED_SECRET'];
   }
 });

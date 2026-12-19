@@ -15,16 +15,31 @@
  * session. stripping the token would break the push; adding one would
  * be a credential the engine never asked for.
  *
- * This mount is public via isPublicPath in auth.ts (pinned by the auth
- * tests) and wired in server.ts with the other mounts, after the gate:
- * the gate lets /health + /pubsub through, and the mount itself is
- * method-gated (GET /health, POST /pubsub only). nothing else is proxied
- * -- the engine's /api/* surface stays behind the api's own /api/v1 key
- * gate and the session gate.
+ * POST /outlook-webhook -- Microsoft Graph change notifications land
+ * here. public like /pubsub: Graph cannot send our bearer, and the
+ * engine verifies the clientState on every notification itself (and
+ * answers the validationToken handshake), so the api forwards verbatim
+ * and adds no credential.
+ *
+ * POST /api/proton/sync + POST /api/yahoo/sync -- the cron triggers.
+ * these are NOT public: server.ts runs the auth gate first, so the
+ * caller must present MONITOR_API_TOKEN (or a session) before this
+ * mount sees the request. the caller's credential is then swapped for
+ * ENGINE_SHARED_SECRET, which is the only credential the engine
+ * accepts -- the cron never holds the engine secret, and the engine
+ * never sees the monitor token. (before this mount existed the cron
+ * jobs pointed at a dead host and proton/yahoo sync was dark from
+ * 2026-12-05; the engine routes existed all along, unreachable.)
+ *
+ * This mount is wired in server.ts with the other mounts, after the
+ * gate: the gate lets /health + /pubsub + /outlook-webhook through
+ * (isPublicPath in auth.ts, pinned by the auth tests), and the mount
+ * itself is method-gated. nothing else is proxied -- the rest of the
+ * engine's /api/* surface stays behind the api's own gates.
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { engineBase, EngineConfigError } from './engine.js';
+import { engineBase, engineSecret, EngineConfigError } from './engine.js';
 import { ProxyError, proxy, readBody, requestHeaders, send } from './proxy.js';
 
 /** same bound as every engine call in engine.ts. */
@@ -45,29 +60,49 @@ export async function mountEnginePassthroughRoutes(
 
   const isHealth = path === '/health' && method === 'GET';
   const isPubsub = path === '/pubsub' && method === 'POST';
-  if (!isHealth && !isPubsub) return false;
+  const isOutlookWebhook = path === '/outlook-webhook' && method === 'POST';
+  // gated by requireAuth in server.ts before this mount runs -- the
+  // caller already proved MONITOR_API_TOKEN or a session.
+  const isSyncTrigger =
+    method === 'POST' && (path === '/api/proton/sync' || path === '/api/yahoo/sync');
+  if (!isHealth && !isPubsub && !isOutlookWebhook && !isSyncTrigger) return false;
 
   let base: string;
+  let secret: string | null = null;
   try {
     base = engineBase().replace(/\/+$/, '');
+    if (isSyncTrigger) secret = engineSecret();
   } catch (err) {
     if (err instanceof EngineConfigError) {
       json(res, 502, {
         ok: false,
         error: err.message,
-        fix: 'set ENGINE_BASE_URL in the service env and redeploy.',
+        fix: 'set ENGINE_BASE_URL (and ENGINE_SHARED_SECRET) in the service env and redeploy.',
       });
       return true;
     }
     throw err;
   }
 
-  const target = isHealth ? `${base}/health` : `${base}/pubsub${url.search}`;
+  const target = isHealth
+    ? `${base}/health`
+    : isPubsub
+      ? `${base}/pubsub${url.search}`
+      : isOutlookWebhook
+        ? `${base}/outlook-webhook${url.search}`
+        : `${base}${path}`;
+  const headers = requestHeaders(req);
+  if (isSyncTrigger) {
+    // swap the caller's monitor credential for the engine's own.
+    // requestHeaders already strips authorization + cookie.
+    headers['authorization'] = `Bearer ${secret}`;
+    headers['content-type'] = 'application/json';
+  }
   try {
     const result = await proxy({
       target,
       method,
-      headers: requestHeaders(req),
+      headers,
       body: await readBody(req),
       timeoutMs: ENGINE_TIMEOUT_MS,
     });
