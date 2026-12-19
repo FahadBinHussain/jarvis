@@ -176,7 +176,28 @@ function renderHighlightedMentions(text: string): ReactNode {
 
 export function AgentChatSubtab(): ReactNode {
   const [rooms, setRooms] = useState<Array<{ slug: string; topic: string }>>([]);
-  const [room, setRoom] = useState('general');
+  const [room, setRoomState] = useState(() => {
+    const m = /^\/agent-chat\/([a-z0-9._-]+)\/?$/i.exec(window.location.pathname);
+    return m ? decodeURIComponent(m[1]!).toLowerCase() : 'general';
+  });
+  const setRoom = useCallback((nextRoom: string) => {
+    const slug = nextRoom.trim().toLowerCase() || 'general';
+    setRoomState(slug);
+    if (window.location.pathname.startsWith('/agent-chat')) {
+      const target = `/agent-chat/${encodeURIComponent(slug)}`;
+      if (window.location.pathname !== target) {
+        window.history.pushState(null, '', target);
+      }
+    }
+  }, []);
+  useEffect(() => {
+    const onPop = () => {
+      const m = /^\/agent-chat\/([a-z0-9._-]+)\/?$/i.exec(window.location.pathname);
+      if (m) setRoomState(decodeURIComponent(m[1]!).toLowerCase());
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [messages, setMessages] = useState<ChatMessageRow[]>([]);
   const [teammates, setTeammates] = useState<ChatTeammateRow[]>([]);
   const [runs, setRuns] = useState<AgentRunRow[]>([]);

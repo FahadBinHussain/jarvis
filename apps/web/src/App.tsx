@@ -67,24 +67,45 @@ const EMPTY: SectionDescriptor[] = [];
  * pathname '/' lands on Mails and the overview child parses the query
  * (EnrollNotice, owned by the mail/overview agents).
  */
+const SECTION_PATH_ALIASES: Record<string, string> = {
+  '/mail': 'mails',
+  '/mails': 'mails',
+  '/overview': 'mails-overview',
+  '/mails/overview': 'mails-overview',
+  '/pulse': 'mails-pulse',
+  '/mails/pulse': 'mails-pulse',
+  '/apikeys': 'mails-apikeys',
+  '/mails/apikeys': 'mails-apikeys',
+  '/dashboard': 'birds-eye',
+  '/agents': 'agents-md',
+};
+
+const SECTION_CANONICAL_PATHS: Record<string, string> = {
+  'birds-eye': '/dashboard',
+  'agents-md': '/agents',
+};
+
+export function roomForPath(pathname: string): string | null {
+  const m = /^\/agent-chat\/([a-z0-9._-]+)\/?$/i.exec(pathname);
+  return m ? decodeURIComponent(m[1]!).toLowerCase() : null;
+}
+
+export function pathForTab(id: string, room?: string): string {
+  if (id === 'agent-chat') {
+    const slug = (room || roomForPath(window.location.pathname) || 'general').toLowerCase();
+    return `/agent-chat/${encodeURIComponent(slug)}`;
+  }
+  return SECTION_CANONICAL_PATHS[id] ?? `/${encodeURIComponent(id)}`;
+}
+
 export function tabIdForPath(pathname: string): string | null {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
-  switch (path) {
-    case '/mail':
-    case '/mails':
-      return 'mails';
-    case '/overview':
-    case '/mails/overview':
-      return 'mails-overview';
-    case '/pulse':
-    case '/mails/pulse':
-      return 'mails-pulse';
-    case '/apikeys':
-    case '/mails/apikeys':
-      return 'mails-apikeys';
-    default:
-      return null;
-  }
+  if (path === '/' || path === '') return null;
+  if (SECTION_PATH_ALIASES[path]) return SECTION_PATH_ALIASES[path]!;
+  if (path === '/agent-chat' || path.startsWith('/agent-chat/')) return 'agent-chat';
+  const seg = path.slice(1);
+  if (seg && !seg.includes('/')) return decodeURIComponent(seg);
+  return null;
 }
 
 /** the Outlook device-code page is UNLINKED (port-plan row 9 / D2):
@@ -323,8 +344,33 @@ export default function App(): ReactNode {
   // stored id that no longer exists, so the next reload never re-reads a
   // stale value. a denied localStorage surfaces in the statusbar.
   useEffect(() => {
-    if (activeId) writePosition(TAB_KEY, activeId);
-  }, [activeId]);
+    if (!activeId || outlookImport) return;
+    writePosition(TAB_KEY, activeId);
+    const desired = pathForTab(activeId);
+    const current = window.location.pathname.length > 1 ? window.location.pathname.replace(/\/+$/, '') : window.location.pathname;
+    if (current === '/' || current === '') {
+      window.history.replaceState(null, '', `${desired}${window.location.search}${window.location.hash}`);
+    }
+  }, [activeId, outlookImport]);
+
+  const navigateTab = useCallback((nextId: string) => {
+    setActiveId(nextId);
+    const targetPath = pathForTab(nextId);
+    const current = window.location.pathname.length > 1 ? window.location.pathname.replace(/\/+$/, '') : window.location.pathname;
+    if (current !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (outlookImport) return;
+    const onPopState = () => {
+      const next = tabIdForPath(window.location.pathname);
+      if (next) setActiveId(next);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [outlookImport]);
 
   useEffect(() => onStorageIssue(setStorageIssueText), []);
 
@@ -490,7 +536,7 @@ export default function App(): ReactNode {
         </div>
 
         {load.phase === 'ready' && activeId && (
-          <SectionNav sections={sections} activeId={activeId} onSelect={setActiveId} onReorder={handleReorderTabs} />
+          <SectionNav sections={sections} activeId={activeId} onSelect={navigateTab} onReorder={handleReorderTabs} />
         )}
 
         <div className="sidebar-foot">
@@ -555,7 +601,7 @@ export default function App(): ReactNode {
         <SectionPalette
           sections={sections}
           activeId={activeId ?? ''}
-          onSelect={setActiveId}
+          onSelect={navigateTab}
           onClose={() => setPaletteOpen(false)}
         />
       )}
@@ -591,7 +637,7 @@ export default function App(): ReactNode {
 
       {load.phase === 'ready' && !outlookImport && activeId && (
         <>
-          <GlobalVaultApprovalsBanner authed={auth === 'authed'} onOpenVault={() => setActiveId('vault')} />
+          <GlobalVaultApprovalsBanner authed={auth === 'authed'} onOpenVault={() => navigateTab('vault')} />
           <main className="stage">
             {sections
               .filter((section) => visited.includes(section.id))
@@ -610,7 +656,7 @@ export default function App(): ReactNode {
                   {section.children && section.children.length > 0 ? (
                     <CompositeSection section={section} active={section.id === activeId} />
                   ) : section.id === 'birds-eye' ? (
-                    <BirdsEyeSection active={section.id === activeId} sections={sections} onNavigate={setActiveId} />
+                    <BirdsEyeSection active={section.id === activeId} sections={sections} onNavigate={navigateTab} />
                   ) : section.id === 'proton' ? (
                     <ProtonHistory active={section.id === activeId} />
                   ) : section.id === 'vault' ? (
