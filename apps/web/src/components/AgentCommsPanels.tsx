@@ -27,6 +27,7 @@ import {
   type TeammateTransport,
 } from '../api';
 import Notice from './Notice';
+import { DeviceAvatar } from './DeviceAvatar';
 import { renderSectionIcon } from './icons';
 
 export function AnnouncementsSubtab(): ReactNode {
@@ -656,7 +657,8 @@ export function AgentChatSubtab(): ReactNode {
                     >
                       @{t.handle}
                     </button>
-                    <span className="opacity-50 text-[10px]">
+                    <span className="opacity-50 text-[10px] inline-flex items-center gap-1">
+                      {t.deviceName && <DeviceAvatar name={t.deviceName} devices={devices} size={12} />}
                       {t.transport}
                       {t.deviceName ? `:${t.deviceName}` : ''}
                     </span>

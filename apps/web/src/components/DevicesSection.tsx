@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  deleteDeviceAvatarApi,
   fetchDevices,
   probeDeviceCapabilities,
   RequestError,
   testDeviceSsh,
+  uploadDeviceAvatarApi,
   type DeviceRow,
   type DevicesPayload,
 } from '../api';
+import { DeviceAvatar } from './DeviceAvatar';
 import { cx } from '../cx';
 import { apiUrl } from '../config';
 import { getSessionToken } from '../api';
@@ -315,6 +318,50 @@ export default function DevicesSection({ active }: { active: boolean }): ReactNo
     setScreenTick((n) => n + 1);
   }, []);
 
+  const onPickAvatar = useCallback(
+    async (deviceId: string, file: File | undefined) => {
+      if (!file) return;
+      setBusy(`avatar:${deviceId}`);
+      try {
+        const b64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const res = String(reader.result ?? '');
+            resolve(res.includes(',') ? res.split(',')[1]! : res);
+          };
+          reader.onerror = () => reject(new Error('failed reading image file'));
+          reader.readAsDataURL(file);
+        });
+        await uploadDeviceAvatarApi(deviceId, file.type || 'image/png', b64);
+        await load(true);
+        setActionNote({ kind: 'good', title: `updated image for ${deviceId}`, body: 'synced across Jarvis.' });
+      } catch (e) {
+        const err = e instanceof RequestError ? e : null;
+        setActionNote({
+          kind: 'bad',
+          title: err?.message ?? (e instanceof Error ? e.message : String(e)),
+          body: err?.hint ?? 'upload a PNG/JPEG/WebP under 1.5MB.',
+        });
+      } finally {
+        setBusy(null);
+      }
+    },
+    [load],
+  );
+
+  const onRemoveAvatar = useCallback(
+    async (deviceId: string) => {
+      setBusy(`avatar:${deviceId}`);
+      try {
+        await deleteDeviceAvatarApi(deviceId);
+        await load(true);
+      } finally {
+        setBusy(null);
+      }
+    },
+    [load],
+  );
+
   async function copy(text: string, id: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(text);
@@ -406,6 +453,7 @@ export default function DevicesSection({ active }: { active: boolean }): ReactNo
           >
             ← all devices
           </button>
+          <DeviceAvatar device={selectedDevice} size={28} />
           <h1 className="devices-title" style={{ margin: 0 }}>{selectedDevice.name}</h1>
           <span className={cx('devices-pill', st.cls)}>{st.label}</span>
           {selectedDevice.tailscaleIp && (
@@ -629,6 +677,29 @@ export default function DevicesSection({ active }: { active: boolean }): ReactNo
                 >
                   {busy === `capabilities:${selectedDevice.id}` ? 'probing…' : 'capabilities'}
                 </button>
+                <label className="devices-action" style={{ cursor: 'pointer' }}>
+                  {busy === `avatar:${selectedDevice.id}` ? 'uploading…' : 'set image'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      void onPickAvatar(selectedDevice.id, f);
+                    }}
+                  />
+                </label>
+                {selectedDevice.avatarUrl && (
+                  <button
+                    type="button"
+                    className="devices-action"
+                    disabled={busy !== null}
+                    onClick={() => void onRemoveAvatar(selectedDevice.id)}
+                  >
+                    remove image
+                  </button>
+                )}
               </div>
             </div>
 
@@ -688,7 +759,10 @@ export default function DevicesSection({ active }: { active: boolean }): ReactNo
                 }}
               >
                 <div className="devices-card-top">
-                  <span className="devices-name">{device.name}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                    <DeviceAvatar device={device} size={24} />
+                    <span className="devices-name">{device.name}</span>
+                  </span>
                   <span className={cx('devices-pill', st.cls)}>{st.label}</span>
                 </div>
                 <div className="devices-facts">

@@ -30,6 +30,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getAuthConfig } from './auth.js';
+import { dbPool } from './db.js';
 import { send } from './proxy.js';
 import { readTailnetStatus } from './tailnet.js';
 import {
@@ -58,6 +59,44 @@ export interface DeviceRow {
   sshCommand: string | null;
   online: boolean | null;
   lastSeen: string | null;
+  avatarUrl: string | null;
+}
+
+let avatarSchemaReady: Promise<void> | null = null;
+async function ensureDeviceAvatarsSchema(): Promise<void> {
+  if (!avatarSchemaReady) {
+    avatarSchemaReady = dbPool()
+      .query(
+        `CREATE TABLE IF NOT EXISTS device_avatars (
+           device_id TEXT PRIMARY KEY,
+           mime_type TEXT NOT NULL,
+           data_b64 TEXT NOT NULL,
+           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+         )`,
+      )
+      .then(() => undefined)
+      .catch((err) => {
+        avatarSchemaReady = null;
+        throw err;
+      });
+  }
+  return avatarSchemaReady;
+}
+
+async function listDeviceAvatarVersions(): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  try {
+    await ensureDeviceAvatarsSchema();
+    const res = await dbPool().query(
+      `SELECT device_id, EXTRACT(EPOCH FROM updated_at)::bigint AS v FROM device_avatars`,
+    );
+    for (const r of res.rows as Array<Record<string, unknown>>) {
+      out.set(String(r['device_id']).toLowerCase(), Number(r['v'] ?? 1));
+    }
+  } catch {
+    // DB unavailable in unit tests or transient error: keep null avatars
+  }
+  return out;
 }
 
 /** the device the live minimax files sit on (minimax-live.ts): the
@@ -149,6 +188,7 @@ function rowFromPeer(hostname: string, ip: string, online: boolean | null, lastS
     sshCommand: ip ? `ssh Admin@${ip}` : null,
     online,
     lastSeen,
+    avatarUrl: null,
   };
 }
 
@@ -193,8 +233,16 @@ async function listLiveDevices(): Promise<{
   } else {
     devices = [];
   }
+  const avatarVersions = await listDeviceAvatarVersions();
   const seen = new Set<string>();
   for (const d of devices) {
+    const v =
+      avatarVersions.get(d.id.toLowerCase()) ??
+      avatarVersions.get(d.name.toLowerCase()) ??
+      (d.hostname ? avatarVersions.get(d.hostname.toLowerCase()) : undefined);
+    if (v !== undefined) {
+      d.avatarUrl = `/api/devices/${encodeURIComponent(d.id)}/avatar?v=${v}`;
+    }
     if (!seen.has(d.id)) {
       seen.add(d.id);
       continue;
@@ -622,6 +670,76 @@ export async function mountDevicesRoutes(
       });
     }
     return true;
+  }
+  if (action === 'avatar') {
+    const key = decodeURIComponent(id).trim().toLowerCase();
+    if (method === 'GET') {
+      await ensureDeviceAvatarsSchema();
+      const rowRes = await dbPool().query(
+        `SELECT mime_type, data_b64 FROM device_avatars WHERE device_id = $1`,
+        [key],
+      );
+      if (rowRes.rowCount === 0) {
+        json(res, 404, { ok: false, error: `no avatar uploaded for device '${key}'` });
+        return true;
+      }
+      const r = rowRes.rows[0] as Record<string, unknown>;
+      const buf = Buffer.from(String(r['data_b64']), 'base64');
+      res.writeHead(200, {
+        'content-type': String(r['mime_type'] || 'image/png'),
+        'content-length': String(buf.length),
+        'cache-control': 'public, max-age=60',
+        'x-content-type-options': 'nosniff',
+      });
+      res.end(buf);
+      return true;
+    }
+    if (method === 'POST') {
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for await (const c of req) {
+        const b = Buffer.isBuffer(c) ? c : Buffer.from(c);
+        total += b.length;
+        if (total > 2_500_000) {
+          json(res, 413, { ok: false, error: 'avatar image too large (max 1.5MB)' });
+          return true;
+        }
+        chunks.push(b);
+      }
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+        mimeType?: string;
+        dataB64?: string;
+      };
+      const mime = String(body.mimeType ?? '').toLowerCase();
+      const allowed = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/x-icon', 'image/vnd.microsoft.icon']);
+      if (!allowed.has(mime)) {
+        json(res, 400, { ok: false, error: `unsupported image type: ${mime || 'missing'}` });
+        return true;
+      }
+      const dataB64 = String(body.dataB64 ?? '').trim();
+      if (!dataB64 || Buffer.from(dataB64, 'base64').length > 1_500_000) {
+        json(res, 400, { ok: false, error: 'invalid or oversized image payload' });
+        return true;
+      }
+      await ensureDeviceAvatarsSchema();
+      await dbPool().query(
+        `INSERT INTO device_avatars (device_id, mime_type, data_b64, updated_at)
+         VALUES ($1, $2, $3, NOW())
+         ON CONFLICT (device_id) DO UPDATE SET
+           mime_type = EXCLUDED.mime_type,
+           data_b64 = EXCLUDED.data_b64,
+           updated_at = NOW()`,
+        [key, mime, dataB64],
+      );
+      json(res, 200, { ok: true, avatarUrl: `/api/devices/${encodeURIComponent(key)}/avatar?v=${Math.floor(Date.now() / 1000)}` });
+      return true;
+    }
+    if (method === 'DELETE') {
+      await ensureDeviceAvatarsSchema();
+      await dbPool().query(`DELETE FROM device_avatars WHERE device_id = $1`, [key]);
+      json(res, 200, { ok: true });
+      return true;
+    }
   }
   if (action === 'test-ssh' && method === 'POST') {
     await handleTestSsh(res, id);

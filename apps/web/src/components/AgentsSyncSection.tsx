@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import {
   fetchAgentsMdContent,
   fetchAgentsSync,
+  fetchDevices,
   fetchSkillContent,
   fetchSkillsOverview,
   installSkillFromSource,
@@ -10,6 +11,7 @@ import {
   saveAgentsMdAndSync,
   saveSkillAndSync,
   type AgentsSyncPayload,
+  type DeviceRow,
   type SkillsOverviewPayload,
   type SyncTargetRow,
   type SyncVerdict,
@@ -18,6 +20,7 @@ import { cx } from '../cx';
 import Notice from './Notice';
 import { LastUpdatedBadge } from './LastUpdatedBadge';
 import { AgentChatSubtab, AnnouncementsSubtab } from './AgentCommsPanels';
+import { DeviceAvatar } from './DeviceAvatar';
 import {
   AdcodeIcon,
   CursorIcon,
@@ -25,6 +28,7 @@ import {
   KiroIcon,
   MinimaxIcon,
   QoderIcon,
+  renderAppIcon,
   TraeIcon,
   ZcodeIcon,
 } from './icons';
@@ -191,11 +195,17 @@ export default function AgentsSyncSection({
   const [editorText, setEditorText] = useState('');
   const [editorDevice, setEditorDevice] = useState<string | null>(null);
   const [includeMuseOnSave, setIncludeMuseOnSave] = useState(false);
+  const [devices, setDevices] = useState<DeviceRow[]>([]);
 
   const load = useCallback(async (): Promise<void> => {
     setBusy(true);
     try {
-      setState({ phase: 'ready', data: await fetchAgentsSync() });
+      const [syncRes, devRes] = await Promise.all([
+        fetchAgentsSync(),
+        fetchDevices().catch(() => ({ devices: [] as DeviceRow[] })),
+      ]);
+      setState({ phase: 'ready', data: syncRes });
+      setDevices(devRes.devices ?? []);
     } catch (err) {
       const e = err as RequestError;
       // keep the last good picture on screen: a sync panel that blanks out
@@ -396,8 +406,18 @@ export default function AgentsSyncSection({
           </span>
         )}
         {data.workstations && data.workstations.length > 0 && (
-          <span className="sync-chip is-live" title={`online tailnet workstations: ${data.workstations.join(', ')}`}>
-            {data.workstations.join(' · ')}
+          <span
+            className="sync-chip is-live"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            title={`online tailnet workstations: ${data.workstations.join(', ')}`}
+          >
+            {data.workstations.map((w, idx) => (
+              <span key={w} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                {idx > 0 && <span>·</span>}
+                <DeviceAvatar name={w} devices={devices} size={14} />
+                <span>{w}</span>
+              </span>
+            ))}
           </span>
         )}
         <span className="sync-title">agents.md sync</span>
@@ -661,10 +681,12 @@ function SyncRow({ row, onDone }: { row: SyncTargetRow; onDone: () => void }): R
   // an unverified row still shows what would fix it, but in the muted voice:
   // "nobody checked this" is not the same alarm as "this copy is stale".
   const showFix = (broken || row.verdict === 'unverified') && Boolean(row.fix);
+  const appIcon = renderAppIcon(row.id) ?? renderAppIcon(row.label);
 
   return (
     <article className={cx('sync-card', verdict.tone)}>
       <div className="sync-card-head">
+        {appIcon && <span className="sync-app-ico">{appIcon}</span>}
         <span className={cx('sync-chip', verdict.tone)}>{verdict.label}</span>
         <span className="sync-app-name">{row.label}</span>
         <span className="sync-kind">{KIND[row.kind]}</span>

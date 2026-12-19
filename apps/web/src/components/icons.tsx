@@ -433,6 +433,22 @@ export function OpencodeIcon(): ReactNode {
   return <RealBrandIcon src="/icons/opencode.svg" />;
 }
 
+export function KiloCodeIcon(): ReactNode {
+  return <RealBrandIcon src="/icons/kilocode.png" />;
+}
+
+export function ClineIcon(): ReactNode {
+  return <RealBrandIcon src="/icons/cline.svg" />;
+}
+
+export function GrokIcon(): ReactNode {
+  return <RealBrandIcon src="/icons/grok.png" />;
+}
+
+export function CueIcon(): ReactNode {
+  return <RealBrandIcon src="/icons/cue.ico" />;
+}
+
 export function SheetsIcon(): ReactNode {
   return <RealBrandIcon src="/icons/google-sheets.svg" />;
 }
@@ -670,11 +686,64 @@ const ICONS: Record<string, () => ReactNode> = {
   mnemora: MnemoraIcon,
   cursor: CursorIcon,
   kiro: KiroIcon,
+  kilocode: KiloCodeIcon,
+  cline: ClineIcon,
+  grok: GrokIcon,
+  cue: CueIcon,
   qoder: QoderIcon,
   zcode: ZcodeIcon,
   freebuff: FreebuffIcon,
   github: GithubIcon,
 };
+
+const APP_MATCHERS: Array<{ pattern: RegExp; Icon: () => ReactNode }> = [
+  { pattern: /\bcursor\b/i, Icon: CursorIcon },
+  { pattern: /\bkiro\b/i, Icon: KiroIcon },
+  { pattern: /\bkilo\s*code|\bkilocode/i, Icon: KiloCodeIcon },
+  { pattern: /\bcline\b/i, Icon: ClineIcon },
+  { pattern: /\bantigravity\b|\bagy\b/i, Icon: AntigravityIcon },
+  { pattern: /\bgrok\b/i, Icon: GrokIcon },
+  { pattern: /\bcue\b|\bmanus\b/i, Icon: CueIcon },
+  { pattern: /\badcode\b/i, Icon: AdcodeIcon },
+  { pattern: /\bminimax\b/i, Icon: MinimaxIcon },
+  { pattern: /\bqoder\b/i, Icon: QoderIcon },
+  { pattern: /\bzcode\b/i, Icon: ZcodeIcon },
+  { pattern: /\btrae\b/i, Icon: TraeIcon },
+  { pattern: /\bmuse\b/i, Icon: MuseIcon },
+  { pattern: /\bfreebuff\b/i, Icon: FreebuffIcon },
+  { pattern: /\bworkbuddy\b/i, Icon: WorkBuddyIcon },
+  { pattern: /\bcodex\b|\bopenai\b/i, Icon: CodexIcon },
+  { pattern: /\bclaude\b/i, Icon: ClaudeIcon },
+  { pattern: /\bopencode\b/i, Icon: OpencodeIcon },
+  { pattern: /\bchatgpt\b/i, Icon: ChatgptIcon },
+  { pattern: /\byoutube\b/i, Icon: YoutubeIcon },
+  { pattern: /\bproton\b/i, Icon: ProtonIcon },
+  { pattern: /\bgmail\b/i, Icon: MailGmailIcon },
+  { pattern: /\boutlook\b/i, Icon: MailOutlookIcon },
+  { pattern: /\bgithub\b/i, Icon: GithubIcon },
+  { pattern: /\bvercel\b/i, Icon: VercelIcon },
+  { pattern: /\brender\b/i, Icon: RenderIcon },
+  { pattern: /\bsupabase\b/i, Icon: SupabaseIcon },
+  { pattern: /\bneon\b/i, Icon: NeonIcon },
+  { pattern: /\bsheets\b/i, Icon: SheetsIcon },
+  { pattern: /\baistudio\b|\bai\s*studio\b/i, Icon: AiStudioIcon },
+  { pattern: /\bfacebook\b/i, Icon: FacebookIcon },
+];
+
+/** Generalized app/tool icon lookup for any mention across Jarvis. */
+export function renderAppIcon(idOrLabel: string): ReactNode | null {
+  const clean = idOrLabel.trim().toLowerCase();
+  if (ICONS[clean]) {
+    const Exact = ICONS[clean]!;
+    return <Exact />;
+  }
+  const hit = APP_MATCHERS.find((m) => m.pattern.test(clean));
+  if (hit) {
+    const Matched = hit.Icon;
+    return <Matched />;
+  }
+  return null;
+}
 
 /** Adding a section to the manifest is enough on its own; artwork is optional
  *  and plugs in here. Nothing falls back to a static mark. */

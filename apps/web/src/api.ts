@@ -4314,6 +4314,29 @@ export interface DeviceRow {
    *  so the state is honestly unknown, never guessed. */
   online: boolean | null;
   lastSeen: string | null;
+  avatarUrl?: string | null;
+}
+
+export async function uploadDeviceAvatarApi(
+  id: string,
+  mimeType: string,
+  dataB64: string,
+): Promise<{ ok: true; avatarUrl: string }> {
+  return postJson(`/api/devices/${encodeURIComponent(id)}/avatar`, { mimeType, dataB64 });
+}
+
+export async function deleteDeviceAvatarApi(id: string): Promise<{ ok: true }> {
+  const tok = getSessionToken();
+  const r = await fetch(apiUrl(`/api/devices/${encodeURIComponent(id)}/avatar`), {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    headers: tok ? { Authorization: `Bearer ${tok}` } : undefined,
+  });
+  if (!r.ok) {
+    const b = (await r.json().catch(() => null)) as { error?: string } | null;
+    throw new RequestError(b?.error ?? `HTTP ${r.status}`, 'Retry removing device image.');
+  }
+  return (await r.json()) as { ok: true };
 }
 
 export interface DevicesPayload {
